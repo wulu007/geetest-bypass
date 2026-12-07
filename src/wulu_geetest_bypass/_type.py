@@ -254,6 +254,10 @@ class GeetestOptions(TypedDict, total=False):
     - `Encryption.NONE` means no encryption (direct `urlsafe_encode`).
     - `Encryption.AES_RSA` and `Encryption.SM4_SM2` enable hybrid encryption.
     """
+    api_url: str
+    """ Geetest API base URL, default ``Geetest.BASE_URL`` """
+    static_url: str
+    """ Geetest static resource base URL, default ``Geetest.IMG_BASE`` """
 
 
 AiSolver = Callable[[], None]

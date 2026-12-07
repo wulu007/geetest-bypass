@@ -80,6 +80,8 @@ class Geetest:
         self.voice = kwargs.get('voice')
         self.pt = kwargs.get('pt')
         self.track_enable = kwargs.get('track_enable')  # None = follow the served build
+        self.api_url = kwargs.get('api_url', self.BASE_URL).rstrip('/')
+        self.static_url = kwargs.get('static_url', self.IMG_BASE).rstrip('/')
         if 'client' in kwargs:
             self.client = kwargs['client']
             self.emulation = None
@@ -106,7 +108,7 @@ class Geetest:
 
     async def _load_resource(self, path: str) -> bytes:
         try:
-            resp = await self.client.get(f'{self.IMG_BASE}/{path}')
+            resp = await self.client.get(f'{self.static_url}/{path.lstrip("/")}')
             return await resp.bytes()
         except Exception as e:
             raise RuntimeError(f'load resource failed: {e}') from e
@@ -116,7 +118,7 @@ class Geetest:
 
     async def _get_jsonp(self, path: str, query: dict, what: str) -> dict:
         try:
-            resp = await self.client.get(f'{self.BASE_URL}{path}', query=query)
+            resp = await self.client.get(f'{self.api_url}{path}', query=query)
         except Exception as e:
             raise RuntimeError(f'{what} request failed: {e}') from e
         if resp.status == 429:
