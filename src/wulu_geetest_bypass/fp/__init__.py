@@ -1,5 +1,6 @@
 from .ce import gen_ce
 from .emulation import pick_emulation
+from .geeid import gen_geeid
 from .presets import (
     DevicePreset,
     get_device_presets,
@@ -12,6 +13,7 @@ __all__ = [
     'DevicePreset',
     'gen_android_sec_ch_ua',
     'gen_ce',
+    'gen_geeid',
     'gen_ua',
     'get_device_presets',
     'pick_device_preset',
