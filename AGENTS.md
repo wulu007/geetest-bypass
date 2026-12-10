@@ -57,7 +57,7 @@ uv publish
 - `tests/test_geetest.py`, `tests/test_svg.py`, `tests/test_icon.py` and `tests/test_phrase.py` call the live Geetest API (`conftest.py` holds the `captcha_id`) and dump images into `resources/` (gitignored). They need network, and results depend on the exit IP.
 - `scripts/extract-config.mjs` is the only Node.js piece. CI runs it daily; locally it accepts `--dry-run` or a local SDK file (which implies `--dry-run`).
 - `Geetest.default_headers` deliberately omits `Referer`: a real browser on a `file://` page sends none, and sending the geetest one flips some sites to `fail`.
-- Client emulation defaults to `Emulation.Chrome147`. Switching it to `Edge147` gets `forbidden` from at least one production site.
+- Client emulation defaults to `pick_emulation(platform, seed)`, picking from `CHROME_PROFILES` (`Chrome140`–`147` and `Edge140`–`147` in `fp/emulation.py`).
 - `GeetestOptions` declares `challenge` and `user_info`, but `Geetest.__init__` ignores both.
 - `client_options` is annotated `ClientConfig`, but `wreq` exports no such name — it is a plain kwargs dict splatted into `Client(**client_options)`.
 - `TrackBuilder._compress` mirrors the SDK's track downsampler (`gg4.js` `$_BHGR`): head + newest moves + every action. It deliberately does **not** re-sort by timestamp.
