@@ -55,6 +55,16 @@ def _pick_android_build(rand: Random, device: DevicePreset) -> str:
     return rand.choice(builds)
 
 
+_SEC_CH_UA_ORDERS: tuple[tuple[int, int, int], ...] = (
+    (1, 2, 0),
+    (2, 0, 1),
+    (0, 1, 2),  # 158 % 6 == 2 -> [Chromium, GREASE, Brand]
+    (2, 1, 0),  # 147 % 6 == 3 -> [Brand, GREASE, Chromium]
+    (0, 2, 1),
+    (1, 0, 2),
+)
+
+
 def _format_chrome_version(
     rand: Random,
     chrome_version: int | str | None,
@@ -67,8 +77,20 @@ def _format_chrome_version(
     if reduced:
         return f'{major}.0.0.0'
     branch = _CHROMIUM_BRANCHES.get(major, 7339 + (major - 140) * 55)
-    patch = rand.randint(50, 220)
+    patch = rand.randint(10, 220)
     return f'{major}.0.{branch}.{patch}'
+
+
+def gen_android_sec_ch_ua(major: int) -> str:
+    """Return an Android WebView ``Sec-Ch-Ua`` header matching Chromium ``major``."""
+    grease_ver = '24' if major >= 150 else '8'
+    items = (
+        f'"Chromium";v="{major}"',
+        f'"Not.A/Brand";v="{grease_ver}"',
+        f'"Android WebView";v="{major}"',
+    )
+    order = _SEC_CH_UA_ORDERS[major % 6]
+    return ', '.join(items[i] for i in order)
 
 
 def gen_desktop_ua(
