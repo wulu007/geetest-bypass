@@ -4,9 +4,17 @@ import struct
 
 import pytest
 
+from wulu_geetest_bypass.fp import (
+    DevicePreset,
+    gen_ce,
+    gen_ua,
+    get_device_presets,
+    pick_device_preset,
+    register_device_preset,
+)
+from wulu_geetest_bypass.fp.presets import DEVICE_PRESETS
 from wulu_geetest_bypass.geetoken import (
     DeviceInfo,
-    DevicePreset,
     GeeToken,
     GidInfo,
     RiskInfo,
@@ -14,9 +22,6 @@ from wulu_geetest_bypass.geetoken import (
     decrypt_geetoken,
     encrypt_geetoken,
     gen_geetoken,
-    get_device_presets,
-    pick_device_preset,
-    register_device_preset,
 )
 from wulu_geetest_bypass.geetoken.crypto import (
     GEETOKEN_HEADER,
@@ -24,7 +29,6 @@ from wulu_geetest_bypass.geetoken.crypto import (
     sign_content,
     sign_gid,
 )
-from wulu_geetest_bypass.geetoken.presets import DEVICE_PRESETS
 
 
 def test_geetoken_roundtrip():
@@ -215,3 +219,45 @@ def test_boot_time_and_boot_id_time_factor(monkeypatch):
     assert m3.dev is not None
     assert m3.test.boot_id != m1.test.boot_id
     assert m3.dev.ip['wlan0'].rsplit('.', 1)[0] == m1.dev.ip['wlan0'].rsplit('.', 1)[0]
+
+
+def test_gen_ce_android_preset():
+    preset = DevicePreset(
+        'Xiaomi', '23127PN0CC', '14', 1200, 2670, 0, 'Adreno (TM) 750', cores=8, dpr=3.0
+    )
+    ce = gen_ce(preset=preset)
+    assert ce['g1'] == 8
+    assert ce['g2'] == 8
+    assert ce['g3'] == (890, 400)
+    assert ce['g8'] == 'Linux aarch64'
+    assert ce['g17'] == {'v5': 'ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)'}
+    assert gen_ce()['g8'] == 'Win32'
+    assert gen_ce(seed='pc-1') == gen_ce(seed='pc-1')
+    assert gen_ce(client_type='android', seed='dev-1') == gen_ce(
+        client_type='web_mobile', seed='dev-1'
+    )
+
+
+def test_gen_ua():
+    preset = DevicePreset(
+        'Xiaomi', '23127PN0CC', '14', 1200, 2670, 0, 'Adreno (TM) 750'
+    )
+    wv_ua = gen_ua('android', preset=preset, chrome_version=145)
+    assert 'Android 14; 23127PN0CC Build/' in wv_ua
+    assert '; wv)' in wv_ua
+    assert 'Chrome/145.0.7615.' in wv_ua
+    assert ' Mobile Safari/537.36' in wv_ua
+    assert 'Android 10; K' in gen_ua('web_mobile', chrome_version=145)
+    assert 'Chrome/145.0.0.0 Safari/537.36' in gen_ua('web', chrome_version=145)
+    assert gen_ua('android', seed='dev-1') == gen_ua('android', seed='dev-1')
+
+    pixel = DevicePreset('google', 'Pixel 8', '14', 1080, 2400, 1, 'Mali-G715')
+    mtk = DevicePreset(
+        'OPPO', 'PHZ110', '14', 1264, 2780, 0, 'Mali-G720-Immortalis MC12'
+    )
+    assert 'Build/UKQ1.' in wv_ua
+    assert 'Build/UP1A.' in gen_ua('android', seed='dev-2', preset=mtk)
+    assert any(
+        tag in gen_ua('android', seed='dev-2', preset=pixel)
+        for tag in ('Build/AP1A.', 'Build/AP2A.', 'Build/UD1A.')
+    )
