@@ -6,6 +6,7 @@ import pytest
 
 from wulu_geetest_bypass.fp import (
     DevicePreset,
+    gen_android_sec_ch_ua,
     gen_ce,
     gen_ua,
     get_device_presets,
@@ -261,3 +262,25 @@ def test_gen_ua():
         tag in gen_ua('android', seed='dev-2', preset=pixel)
         for tag in ('Build/AP1A.', 'Build/AP2A.', 'Build/UD1A.')
     )
+
+    assert gen_android_sec_ch_ua(147) == (
+        '"Android WebView";v="147", "Not.A/Brand";v="8", "Chromium";v="147"'
+    )
+    assert gen_android_sec_ch_ua(158) == (
+        '"Chromium";v="158", "Not.A/Brand";v="24", "Android WebView";v="158"'
+    )
+
+
+def test_geetest_seed_consistency():
+    from wreq import Platform
+
+    from wulu_geetest_bypass import Geetest
+    from wulu_geetest_bypass.fp import pick_emulation
+
+    gt = Geetest(captcha_id='test', client_type='android', seed='fixed-seed')
+    assert gt.seed == 'fixed-seed'
+    assert Geetest(captcha_id='test').seed
+    _, ver1 = pick_emulation(Platform.Android, 'fixed-seed', chrome_only=True)
+    _, ver2 = pick_emulation(Platform.Android, 'fixed-seed', chrome_only=True)
+    assert ver1 == ver2
+    assert f'Chrome/{ver1}.' in gen_ua('android', 'fixed-seed', chrome_version=ver1)

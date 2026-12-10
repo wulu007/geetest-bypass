@@ -4,13 +4,18 @@ import asyncio
 import json
 import random
 import uuid
-from collections.abc import Callable
-from typing import ClassVar, Unpack
+from collections.abc import Callable, Mapping
+from typing import Any, ClassVar, Unpack
 
-from wreq import Client
+from wreq import Client, Emulation, HeaderMap, Platform
 
 from wulu_geetest_bypass.crypto import gen_td_sign
-from wulu_geetest_bypass.fp import gen_ce
+from wulu_geetest_bypass.fp import (
+    gen_android_sec_ch_ua,
+    gen_ce,
+    gen_ua,
+    pick_emulation,
+)
 from wulu_geetest_bypass.track import (
     gen_click_track,
     gen_match_track,
@@ -23,13 +28,13 @@ from wulu_geetest_bypass.track import (
 from wulu_geetest_bypass.utils import (
     format_userresponse,
     gt_callback,
-    random_emulation,
     unwrap_jsonp,
 )
 
 from ._exceptions import ApiError, RateLimitError, VerifyError
 from ._type import (
     DEFAULT_TZ,
+    ClientType,
     GeetestOptions,
     RiskType,
     Seccode,
@@ -46,6 +51,13 @@ from .solver import (
     solve_svg,
     solve_winlinze,
 )
+
+_CLIENT_PLATFORM: dict[ClientType, Platform] = {
+    'web': Platform.Windows,
+    'web_mobile': Platform.Android,
+    'android': Platform.Android,
+    'ios': Platform.IOS,
+}
 
 
 class Geetest:
@@ -79,18 +91,36 @@ class Geetest:
         self.tz = kwargs.get('tz', DEFAULT_TZ)
         self.voice = kwargs.get('voice')
         self.pt = kwargs.get('pt')
+        self.seed = kwargs.get('seed', uuid.uuid4().hex)
         self.track_enable = kwargs.get('track_enable')  # None = follow the served build
         self.api_url = kwargs.get('api_url', self.BASE_URL).rstrip('/')
         self.static_url = kwargs.get('static_url', self.IMG_BASE).rstrip('/')
-        if 'client' in kwargs:
-            self.client = kwargs['client']
-            self.emulation = None
-        else:
-            client_options = kwargs.get('client_options', {}).copy()
-            user_headers = client_options.get('headers', {})
-            client_options['headers'] = {**self.default_headers, **user_headers}  # type: ignore
-            self.emulation = client_options.setdefault('emulation', random_emulation())
-            self.client = Client(**client_options)
+        self.emulation, self.client = self._init_client(
+            kwargs.get('client_options', {})
+        )
+
+    def _init_client(self, op: Mapping[str, Any]) -> tuple[Emulation, Client]:
+        emulation = op.get('emulation')
+        chrome_ver = None
+        if emulation is None:
+            platform = _CLIENT_PLATFORM.get(self.client_type, Platform.Windows)
+            emulation, chrome_ver = pick_emulation(
+                platform,
+                self.seed,
+                chrome_only=self.client_type in ('android', 'web_mobile'),
+            )
+
+        headers = HeaderMap({**self.default_headers, **op.get('headers', {})})
+        # Override UA and Sec-Ch-Ua* on Android so they match ce/GeeToken.
+        if self.client_type == 'android':
+            headers['User-Agent'] = gen_ua(
+                self.client_type, self.seed, chrome_version=chrome_ver
+            )
+            headers['Sec-Ch-Ua-Mobile'] = '?1'
+            headers['Sec-Ch-Ua-Platform'] = '"Android"'
+            if chrome_ver is not None:
+                headers['Sec-Ch-Ua'] = gen_android_sec_ch_ua(chrome_ver)
+        return emulation, Client(**(op | {'headers': headers, 'emulation': emulation}))  # type: ignore
 
     async def load(self):
         params = {
@@ -187,6 +217,10 @@ class Geetest:
                 raise VerifyError(data, attempt)
         raise ValueError('retry must be >= 1')
 
+    @property
+    def is_mobile(self) -> bool:
+        return self.client_type != 'web'
+
     def generate_w(self, data: WPayload, ans: dict) -> str:
         lot_number = data['lot_number']
         pow_detail = data['pow_detail']
@@ -203,10 +237,10 @@ class Geetest:
             'lang': 'zh',
             'lot_number': lot_number,
             'nd': Config.nd,
-            'tc': Config.tc,
+            'tc': (Config.tc_mobile if self.is_mobile else Config.tc),
             'tz': self.tz,
             'cd': Config.cd,
-            'ce': gen_ce(),
+            'ce': gen_ce(client_type=self.client_type, seed=self.seed),
             **{k: v for k, v in ans.items() if k != 'track'},
         }
         if 'track' in ans and ans['track'] is not None:

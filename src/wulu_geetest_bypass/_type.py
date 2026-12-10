@@ -27,7 +27,6 @@ SvgGridPos = tuple[int, Point]
 """ (frame, (row, col))   svg/space: 帧+网格 """
 
 if TYPE_CHECKING:
-    from wreq import Client
     from wreq.wreq import ClientConfig
 
 RiskType = Literal[
@@ -239,7 +238,8 @@ class GeetestOptions(TypedDict, total=False):
 
     voice: bool
     """ Whether to use voice verification """
-    client: Client
+    seed: NotRequired[str | int]
+    """ Seed for deterministic device preset, UA, emulation, ``ce``, and ``GeeToken`` """
     client_options: ClientConfig
     """ wreq.Client config dict """
     pt: Encryption | None
