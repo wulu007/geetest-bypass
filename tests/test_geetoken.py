@@ -8,6 +8,7 @@ from wulu_geetest_bypass.fp import (
     DevicePreset,
     gen_android_sec_ch_ua,
     gen_ce,
+    gen_geeid,
     gen_ua,
     get_device_presets,
     pick_device_preset,
@@ -274,13 +275,38 @@ def test_gen_ua():
 def test_geetest_seed_consistency():
     from wreq import Platform
 
-    from wulu_geetest_bypass import Geetest
+    from wulu_geetest_bypass import AndroidConfig, Geetest
     from wulu_geetest_bypass.fp import pick_emulation
 
-    gt = Geetest(captcha_id='test', client_type='android', seed='fixed-seed')
+    android_cfg = AndroidConfig(
+        app='Demo',
+        pkg_name='com.geetest.captcha.demo',
+        pkg_sign='deadbeef',
+        app_version='1.8.13',
+        build='100',
+    )
+    gt = Geetest(
+        captcha_id='test', client_type='android', seed='fixed-seed', android=android_cfg
+    )
     assert gt.seed == 'fixed-seed'
     assert Geetest(captcha_id='test').seed
     _, ver1 = pick_emulation(Platform.Android, 'fixed-seed', chrome_only=True)
     _, ver2 = pick_emulation(Platform.Android, 'fixed-seed', chrome_only=True)
     assert ver1 == ver2
     assert f'Chrome/{ver1}.' in gen_ua('android', 'fixed-seed', chrome_version=ver1)
+
+    with pytest.raises(ValueError, match='android config'):
+        Geetest(captcha_id='test', client_type='android')
+
+    base_ms = 1_796_915_000_000
+    g1 = gen_geeid('fixed-seed', base_ms)
+    g2 = gen_geeid('fixed-seed', base_ms + 3_600_000)
+    g3 = gen_geeid('fixed-seed', base_ms + 160 * 86_400_000)
+    assert g1 == g2
+    assert len(g1['fp']) == 64
+    assert base_ms - 150 * 86_400_000 <= int(g1['ts']) <= base_ms
+    assert g1['bd'] == '$unknown'
+    assert g1['ver'] == '1.0.0'
+    assert g1['client_type'] == 'android'
+    assert g3['fp'] != g1['fp']
+    assert g3['ts'] != g1['ts']

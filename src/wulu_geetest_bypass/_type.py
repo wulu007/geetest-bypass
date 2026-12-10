@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from enum import Enum
 from typing import (
     TYPE_CHECKING,
@@ -210,6 +211,19 @@ class TimezoneConfig(TypedDict):
 DEFAULT_TZ: TimezoneConfig = {'name': 'Asia/Shanghai', 'offset': 480}
 
 
+@dataclass(frozen=True, slots=True)
+class AndroidConfig:
+    """Android host app info required when ``client_type='android'``."""
+
+    app: str
+    pkg_name: str
+    pkg_sign: str
+    app_version: str
+    build: str
+    sdk_version: str = '1.8.13'
+    extra_info: dict[str, Any] | None = None
+
+
 class GeetestOptions(TypedDict, total=False):
     captcha_id: Required[str]
     risk_type: RiskType
@@ -240,6 +254,8 @@ class GeetestOptions(TypedDict, total=False):
     """ Whether to use voice verification """
     seed: NotRequired[str | int]
     """ Seed for deterministic device preset, UA, emulation, ``ce``, and ``GeeToken`` """
+    android: AndroidConfig
+    """ Android host app info; required when ``client_type='android'`` """
     client_options: ClientConfig
     """ wreq.Client config dict """
     pt: Encryption | None

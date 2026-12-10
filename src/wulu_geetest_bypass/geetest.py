@@ -6,6 +6,7 @@ import random
 import uuid
 from collections.abc import Callable, Mapping
 from typing import Any, ClassVar, Unpack
+from urllib.parse import quote
 
 from wreq import Client, Emulation, HeaderMap, Platform
 
@@ -13,9 +14,11 @@ from wulu_geetest_bypass.crypto import gen_td_sign
 from wulu_geetest_bypass.fp import (
     gen_android_sec_ch_ua,
     gen_ce,
+    gen_geeid,
     gen_ua,
     pick_emulation,
 )
+from wulu_geetest_bypass.geetoken import gen_geetoken
 from wulu_geetest_bypass.track import (
     gen_click_track,
     gen_match_track,
@@ -34,6 +37,7 @@ from wulu_geetest_bypass.utils import (
 from ._exceptions import ApiError, RateLimitError, VerifyError
 from ._type import (
     DEFAULT_TZ,
+    AndroidConfig,
     ClientType,
     GeetestOptions,
     RiskType,
@@ -92,6 +96,12 @@ class Geetest:
         self.voice = kwargs.get('voice')
         self.pt = kwargs.get('pt')
         self.seed = kwargs.get('seed', uuid.uuid4().hex)
+        self.challenge: str = kwargs.get('challenge') or str(uuid.uuid4())
+        self.android: AndroidConfig | None = kwargs.get('android')
+        if self.client_type == 'android' and not isinstance(
+            self.android, AndroidConfig
+        ):
+            raise ValueError("android config is required when client_type='android'")
         self.track_enable = kwargs.get('track_enable')  # None = follow the served build
         self.api_url = kwargs.get('api_url', self.BASE_URL).rstrip('/')
         self.static_url = kwargs.get('static_url', self.IMG_BASE).rstrip('/')
@@ -113,20 +123,23 @@ class Geetest:
         headers = HeaderMap({**self.default_headers, **op.get('headers', {})})
         # Override UA and Sec-Ch-Ua* on Android so they match ce/GeeToken.
         if self.client_type == 'android':
+            assert self.android is not None
             headers['User-Agent'] = gen_ua(
                 self.client_type, self.seed, chrome_version=chrome_ver
             )
             headers['Sec-Ch-Ua-Mobile'] = '?1'
             headers['Sec-Ch-Ua-Platform'] = '"Android"'
+            headers['X-Requested-With'] = self.android.pkg_name
             if chrome_ver is not None:
                 headers['Sec-Ch-Ua'] = gen_android_sec_ch_ua(chrome_ver)
         return emulation, Client(**(op | {'headers': headers, 'emulation': emulation}))  # type: ignore
 
     async def load(self):
+        self.challenge = str(uuid.uuid4())
         params = {
             'callback': gt_callback(),
             'captcha_id': self.captcha_id,
-            'challenge': str(uuid.uuid4()),
+            'challenge': self.challenge,
             'client_type': self.client_type,
             'risk_type': self.risk_type,
             'lang': self.lang,
@@ -202,6 +215,20 @@ class Geetest:
         }
         if td is not None:
             query['td'] = td
+        if self.client_type == 'android':
+            assert self.android is not None
+            query['GeeToken'] = gen_geetoken(
+                self.android.app,
+                self.android.pkg_name,
+                self.android.pkg_sign,
+                self.captcha_id,
+                self.challenge,
+                app_version=self.android.app_version,
+                build=self.android.build,
+                sdk_version=self.android.sdk_version,
+                seed=self.seed,
+                extra_info=self.android.extra_info,
+            )
 
         return await self._get_jsonp('/verify', query, 'verify')  # type: ignore
 
@@ -245,6 +272,16 @@ class Geetest:
         }
         if 'track' in ans and ans['track'] is not None:
             payload['td_sign'] = gen_td_sign(lot_number, ans['track'])
+        if self.client_type == 'android':
+            assert self.android is not None
+            payload['mi'] = {
+                'geeid': gen_geeid(self.seed),
+                'packageName': self.android.pkg_name,
+                'displayName': quote(self.android.app, safe="-_.!~*'()"),
+                'appVer': self.android.app_version,
+                'build': self.android.build,
+                'clientVersion': self.android.sdk_version,
+            }
         if data['guard']:
             payload.update(Config.gee_guard)
 
