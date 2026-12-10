@@ -9,7 +9,7 @@ from uuid import UUID
 
 from .crypto import encrypt_geetoken, sign_content, sign_gid
 from .model import DeviceInfo, GeeToken, GidInfo, RiskInfo
-from .presets import DevicePreset, pick_device_preset
+from ..fp.presets import DevicePreset, pick_device_preset
 
 _LAN_SUBNETS = ('192.168.1', '192.168.31', '192.168.0', '10.0.0')
 _MIN_BOOT_CYCLE_MS = 3 * 86_400_000
