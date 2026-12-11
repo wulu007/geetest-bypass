@@ -4,14 +4,23 @@ import asyncio
 import json
 import random
 import uuid
-from collections.abc import Callable
-from typing import ClassVar, Unpack
+from collections.abc import Callable, Mapping
+from typing import Any, ClassVar, Unpack
+from urllib.parse import quote
 
-from wreq import Client
+from wreq import Client, Emulation, HeaderMap, Platform
 
 from wulu_geetest_bypass.crypto import gen_td_sign
-from wulu_geetest_bypass.fp import gen_ce
+from wulu_geetest_bypass.fp import (
+    gen_android_sec_ch_ua,
+    gen_ce,
+    gen_geeid,
+    gen_ua,
+    pick_emulation,
+)
+from wulu_geetest_bypass.geetoken import gen_geetoken
 from wulu_geetest_bypass.track import (
+    PointerType,
     gen_click_track,
     gen_match_track,
     gen_nine_track,
@@ -23,13 +32,14 @@ from wulu_geetest_bypass.track import (
 from wulu_geetest_bypass.utils import (
     format_userresponse,
     gt_callback,
-    random_emulation,
     unwrap_jsonp,
 )
 
 from ._exceptions import ApiError, RateLimitError, VerifyError
 from ._type import (
     DEFAULT_TZ,
+    AndroidConfig,
+    ClientType,
     GeetestOptions,
     RiskType,
     Seccode,
@@ -46,6 +56,13 @@ from .solver import (
     solve_svg,
     solve_winlinze,
 )
+
+_CLIENT_PLATFORM: dict[ClientType, Platform] = {
+    'web': Platform.Windows,
+    'web_mobile': Platform.Android,
+    'android': Platform.Android,
+    'ios': Platform.IOS,
+}
 
 
 class Geetest:
@@ -79,24 +96,51 @@ class Geetest:
         self.tz = kwargs.get('tz', DEFAULT_TZ)
         self.voice = kwargs.get('voice')
         self.pt = kwargs.get('pt')
+        self.seed = kwargs.get('seed', uuid.uuid4().hex)
+        self.challenge: str = kwargs.get('challenge') or str(uuid.uuid4())
+        self.android: AndroidConfig | None = kwargs.get('android')
+        if self.client_type == 'android' and not isinstance(
+            self.android, AndroidConfig
+        ):
+            raise ValueError("android config is required when client_type='android'")
         self.track_enable = kwargs.get('track_enable')  # None = follow the served build
         self.api_url = kwargs.get('api_url', self.BASE_URL).rstrip('/')
         self.static_url = kwargs.get('static_url', self.IMG_BASE).rstrip('/')
-        if 'client' in kwargs:
-            self.client = kwargs['client']
-            self.emulation = None
-        else:
-            client_options = kwargs.get('client_options', {}).copy()
-            user_headers = client_options.get('headers', {})
-            client_options['headers'] = {**self.default_headers, **user_headers}  # type: ignore
-            self.emulation = client_options.setdefault('emulation', random_emulation())
-            self.client = Client(**client_options)
+        self.emulation, self.client = self._init_client(
+            kwargs.get('client_options', {})
+        )
+
+    def _init_client(self, op: Mapping[str, Any]) -> tuple[Emulation, Client]:
+        emulation = op.get('emulation')
+        chrome_ver = None
+        if emulation is None:
+            platform = _CLIENT_PLATFORM.get(self.client_type, Platform.Windows)
+            emulation, chrome_ver = pick_emulation(
+                platform,
+                self.seed,
+                chrome_only=self.client_type in ('android', 'web_mobile'),
+            )
+
+        headers = HeaderMap({**self.default_headers, **op.get('headers', {})})
+        # Override UA and Sec-Ch-Ua* on Android so they match ce/GeeToken.
+        if self.client_type == 'android':
+            assert self.android is not None
+            headers['User-Agent'] = gen_ua(
+                self.client_type, self.seed, chrome_version=chrome_ver
+            )
+            headers['Sec-Ch-Ua-Mobile'] = '?1'
+            headers['Sec-Ch-Ua-Platform'] = '"Android"'
+            headers['X-Requested-With'] = self.android.pkg_name
+            if chrome_ver is not None:
+                headers['Sec-Ch-Ua'] = gen_android_sec_ch_ua(chrome_ver)
+        return emulation, Client(**(op | {'headers': headers, 'emulation': emulation}))  # type: ignore
 
     async def load(self):
+        self.challenge = str(uuid.uuid4())
         params = {
             'callback': gt_callback(),
             'captcha_id': self.captcha_id,
-            'challenge': str(uuid.uuid4()),
+            'challenge': self.challenge,
             'client_type': self.client_type,
             'risk_type': self.risk_type,
             'lang': self.lang,
@@ -153,7 +197,12 @@ class Geetest:
         if self.pt is not None:
             data['pt'] = self.pt.value
 
-        ans = self.auto_solve(data)
+        pointer_type = (
+            PointerType.TOUCH
+            if self.client_type in ('android', 'ios', 'web_mobile')
+            else PointerType.MOUSE
+        )
+        ans = self.auto_solve(data, pointer_type=pointer_type)
         cfg = Config.from_static_path(data.get('static_path'))
         if not (cfg.track_enable if self.track_enable is None else self.track_enable):
             ans.pop('track', None)
@@ -172,6 +221,20 @@ class Geetest:
         }
         if td is not None:
             query['td'] = td
+        if self.client_type == 'android':
+            assert self.android is not None
+            query['GeeToken'] = gen_geetoken(
+                self.android.app,
+                self.android.pkg_name,
+                self.android.pkg_sign,
+                self.captcha_id,
+                self.challenge,
+                app_version=self.android.app_version,
+                build=self.android.build,
+                sdk_version=self.android.sdk_version,
+                seed=self.seed,
+                extra_info=self.android.extra_info,
+            )
 
         return await self._get_jsonp('/verify', query, 'verify')  # type: ignore
 
@@ -186,6 +249,10 @@ class Geetest:
                 # pyrefly: ignore [bad-argument-type]
                 raise VerifyError(data, attempt)
         raise ValueError('retry must be >= 1')
+
+    @property
+    def is_mobile(self) -> bool:
+        return self.client_type != 'web'
 
     def generate_w(self, data: WPayload, ans: dict) -> str:
         lot_number = data['lot_number']
@@ -203,21 +270,36 @@ class Geetest:
             'lang': 'zh',
             'lot_number': lot_number,
             'nd': Config.nd,
-            'tc': Config.tc,
+            'tc': (Config.tc_mobile if self.is_mobile else Config.tc),
             'tz': self.tz,
             'cd': Config.cd,
-            'ce': gen_ce(),
+            'ce': gen_ce(client_type=self.client_type, seed=self.seed),
             **{k: v for k, v in ans.items() if k != 'track'},
         }
         if 'track' in ans and ans['track'] is not None:
             payload['td_sign'] = gen_td_sign(lot_number, ans['track'])
+        if self.client_type == 'android':
+            assert self.android is not None
+            payload['mi'] = {
+                'geeid': gen_geeid(self.seed),
+                'packageName': self.android.pkg_name,
+                'displayName': quote(self.android.app, safe="-_.!~*'()"),
+                'appVer': self.android.app_version,
+                'build': self.android.build,
+                'clientVersion': self.android.sdk_version,
+            }
         if data['guard']:
             payload.update(Config.gee_guard)
 
         return build_w(json.dumps(payload, separators=(',', ':')), int(data['pt']))
 
     @classmethod
-    def auto_solve(cls, data: WPayload):
+    def auto_solve(
+        cls,
+        data: WPayload,
+        *,
+        pointer_type: PointerType = PointerType.MOUSE,
+    ):
         ct = data['captcha_type']
         solver = cls._solvers.get(ct)
         if solver is None:
@@ -231,7 +313,9 @@ class Geetest:
                 set_left = solver(data['bg'], data['slice'], data['ypos'])
                 ans['setLeft'] = set_left
                 ans['userresponse'] = set_left / 1.0059466666666665 + 2
-                ans['track'], ans['passtime'] = gen_slide_track(set_left)
+                ans['track'], ans['passtime'] = gen_slide_track(
+                    set_left, pointer_type=pointer_type
+                )
             case 'svg_seed' | 'svg_icon':
                 from .solver.svg import frame_times, grid_cols
 
@@ -240,35 +324,47 @@ class Geetest:
                 ans['userresponse'] = point
                 ans['passtime'] = random.randint(start + 50, end - 50)
                 cols = rest[0] if rest else grid_cols(data['question_path'])
-                ans['track'] = gen_svg_track(point, cols, ans['passtime'])
+                ans['track'] = gen_svg_track(
+                    point, cols, ans['passtime'], pointer_type=pointer_type
+                )
             case 'match':
                 cells = solver(data['ques'])
                 if cells is None:
                     raise NotImplementedError('match: no matching-swap found')
                 ans['userresponse'] = cells
-                ans['track'], ans['passtime'] = gen_match_track(cells)
+                ans['track'], ans['passtime'] = gen_match_track(
+                    cells, pointer_type=pointer_type
+                )
             case 'winlinze':
                 cells = solver(data['ques'])
                 if cells is None:
                     raise NotImplementedError('winlinze: no winning move found')
                 ans['userresponse'] = cells
-                ans['track'], ans['passtime'] = gen_winlinze_track(cells)
+                ans['track'], ans['passtime'] = gen_winlinze_track(
+                    cells, pointer_type=pointer_type
+                )
             case 'icon' | 'word':
                 clicks = solver(data['imgs'], data['ques'])
                 ans['userresponse'] = format_userresponse(clicks)
-                ans['track'], ans['passtime'] = gen_click_track(clicks)
+                ans['track'], ans['passtime'] = gen_click_track(
+                    clicks, pointer_type=pointer_type
+                )
             case 'nine':
                 cells = solver(data['imgs'], data['ques'], data['nine_nums'])
                 if not cells:
                     raise NotImplementedError('nine: no cells found')
                 ans['userresponse'] = cells
-                ans['track'], ans['passtime'] = gen_nine_track(cells)
+                ans['track'], ans['passtime'] = gen_nine_track(
+                    cells, pointer_type=pointer_type
+                )
             case 'phrase':
                 ret = solver(data['imgs'])
                 if ret and isinstance(ret[0], (list, tuple)) and len(ret[0]) == 2:
                     clicks = ret
                     ans['userresponse'] = format_userresponse(clicks)
-                    ans['track'], ans['passtime'] = gen_click_track(clicks)
+                    ans['track'], ans['passtime'] = gen_click_track(
+                        clicks, pointer_type=pointer_type
+                    )
                 else:
                     ans['userresponse'] = ret
                     ans['passtime'] = random.randint(1000, 2000)

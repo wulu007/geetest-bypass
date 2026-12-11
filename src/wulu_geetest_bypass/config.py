@@ -45,11 +45,11 @@ class Config:
     # NodeEnvHoneypot vector (v1.9.9+): one slot per probe, all zero for a real browser.
     nd: ClassVar = [0, 0, 0, 0, 0, 0, 0]
 
-    # Touch capability (v1.9.9+): maxTouchPoints / createEvent / ontouchstart.
-    # `te` can never be true: Document.createEvent() accepts only a fixed list of
-    # legacy event interfaces, and TouchEvent is not one of them -- Chrome throws
-    # NotSupportedError. Whoever shipped this never ran it once: it measures nothing.
+    # Touch capability (v1.9.9+): maxTouchPoints / createEvent('TouchEvent') / ontouchstart.
+    # Desktop non-touch Chrome throws NotSupportedError on createEvent('TouchEvent') (te=False),
+    # whereas touch-enabled mobile browsers / Android WebView support it (te=True).
     tc: ClassVar = {'mtp': 0, 'te': False, 'ts': False}
+    tc_mobile: ClassVar = {'mtp': 5, 'te': True, 'ts': True}
 
     # DevTools/CDP probe vector (v1.9.10+): all zero (MISS) for a clean browser.
     cd: ClassVar = [0, 0, 0]

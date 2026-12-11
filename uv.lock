@@ -1466,7 +1466,7 @@ wheels = [
 
 [[package]]
 name = "wulu-geetest-bypass"
-version = "0.5.4"
+version = "0.6.0b1"
 source = { editable = "." }
 dependencies = [
     { name = "pooch", extra = ["progress"] },

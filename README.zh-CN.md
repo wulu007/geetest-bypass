@@ -8,9 +8,11 @@
 
 <p align="center">
   <a href="https://github.com/wulu007/geetest-bypass/actions"><img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/wulu007/geetest-bypass/ci.yml?label=CI&logo=github"></a>
+  <a href="https://pypi.org/project/wulu-geetest-bypass/"><img src="https://img.shields.io/pypi/v/wulu-geetest-bypass?color=blue&logo=pypi&logoColor=white" alt="PyPI"></a>
   <a href="https://pypi.org/project/wulu-geetest-bypass/"><img src="https://img.shields.io/badge/python-3.11+-blue?logo=python&logoColor=white" alt="Python"></a>
   <a href="https://github.com/wulu007/geetest-bypass/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License"></a>
   <a href="https://github.com/wulu007/geetest-bypass"><img src="https://img.shields.io/badge/geetest-v4-orange" alt="Geetest v4"></a>
+  <a href="https://github.com/wulu007/geetest-bypass/issues/32"><img src="https://img.shields.io/badge/clients-web%20%7C%20android-brightgreen" alt="Clients"></a>
   <a href="https://pypi.org/project/wulu-geetest-bypass/"><img src="https://static.pepy.tech/personalized-badge/wulu-geetest-bypass?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads" alt="downloads"></a>
 </p>
 
@@ -29,6 +31,7 @@
 - 🕹️ **精细的分步流程** — 分离的 `load()` 与 `verify()` 步骤，便于拦截 payload 与 token。
 - ♿ **无障碍语音绕过** — 在语音通道开启时无缝切换至离线语音识别。
 - 🔌 **可扩展求解器注册表** — 轻松接入自定义 OCR / 视觉模型，或覆盖内置求解器。
+- 📱 **Android 原生端支持** — 内置 `GeeToken` 生成、`w.mi` 载荷、WebView `User-Agent` / `Sec-Ch-Ua` 对齐及 `seed` 驱动的整套设备指纹。
 - 🌐 **高级网络能力** — 原生支持代理链、浏览器 TLS 指纹仿真与自定义请求头。
 
 <a id="supported-risk-types"></a>
@@ -230,35 +233,62 @@ Geetest.register_solver('slide', my_custom_slide_solver)
 def my_custom_slide_solver(bg, slice, ypos): ...
 ```
 
-### 代理与 HTTP 客户端配置
+### Android 原生端（`client_type='android'`）
 
-`Geetest` 把全部 HTTP 相关配置交给 `wreq`，因此代理、自定义请求头与客户端仿真只需在构造时配置一次。通过 `client_options` 传入 `ClientConfig`，或通过 `client` 传入已构造好的客户端（后者优先级更高）：
+传入 `client_type='android'` 以及描述宿主应用的 `AndroidConfig`。实例级 `seed`（省略时自动生成）会联动驱动设备预设、WebView `User-Agent` / `Sec-Ch-Ua` 请求头、TLS 仿真、`ce`、`mi.geeid` 与 `GeeToken`：
 
 ```python
-from wreq import Client, ClientConfig
+from wulu_geetest_bypass import AndroidConfig, Geetest
 
-config = ClientConfig(...)  # 代理链、请求头、仿真、超时等
+g = Geetest(
+    captcha_id='your_captcha_id',
+    risk_type='slide',
+    client_type='android',
+    seed='device-001',
+    android=AndroidConfig(
+        app='MyApp',
+        pkg_name='com.example.app',
+        pkg_sign='AA:BB:CC:...',
+        app_version='1.0.0',
+        build='100',
+    ),
+)
+result = await g.resolve()
+```
 
-g = Geetest(captcha_id='your_captcha_id', risk_type='slide', client_options=config)
-# 等价写法，需要自己先构造客户端时：
-g = Geetest(captcha_id='your_captcha_id', risk_type='slide', client=Client(config))
+> **注意**：在 `android` 模式下，`User-Agent`、`Sec-Ch-Ua*` 与 `X-Requested-With` 会根据 `seed` 和 `AndroidConfig` 自动生成并覆盖，以保证请求头与 `ce`、`GeeToken` 一致。
+
+### 代理与 HTTP 客户端配置
+
+`Geetest` 通过 `client_options` 将参数透传给 `wreq.Client(**client_options)`，因此代理、自定义请求头与客户端仿真只需在构造时传入字典即可：
+
+```python
+g = Geetest(
+    captcha_id='your_captcha_id',
+    risk_type='slide',
+    client_options={
+        'proxy': 'http://127.0.0.1:8080',
+        'headers': {'Accept-Language': 'zh-CN,zh;q=0.9'},
+    },
+)
 ```
 
 ## 📖 API 参考
 
 ### 配置项 — `Geetest(**options)`
 
-| 参数             | 类型                  | 说明                                                         |
-| ---------------- | --------------------- | ------------------------------------------------------------ |
-| `captcha_id`     | `str`                 | 验证 ID（必填）                                              |
-| `risk_type`      | `RiskType`            | 风险类型，默认 `'ai'`                                        |
-| `client_type`    | `ClientType`          | 客户端类型，`'web'` / `'web_mobile'` / `'android'` / `'ios'` |
-| `lang`           | `Lang`                | 语言，`'zho'` / `'eng'` / `'fra'` / `'deu'` 等共 17 种       |
-| `challenge`      | `str`                 | 自定义 challenge（省略时自动生成）                           |
-| `user_info`      | `Any`                 | 附加用户信息（预留）                                         |
-| `voice`          | `bool`                | 启用无障碍语音验证（需要 `[voice]`）                         |
-| `client_options` | `wreq.ClientConfig`   | HTTP 客户端配置（代理、请求头、仿真等）                      |
-| `client`         | `wreq.Client \| None` | 自定义 HTTP 客户端（优先于 `client_options`）                |
+| 参数             | 类型                 | 说明                                                                 |
+| ---------------- | -------------------- | -------------------------------------------------------------------- |
+| `captcha_id`     | `str`                | 验证 ID（必填）                                                      |
+| `risk_type`      | `RiskType`           | 风险类型，默认 `'ai'`                                                |
+| `client_type`    | `ClientType`         | 客户端类型，`'web'` / `'web_mobile'` / `'android'` / `'ios'`         |
+| `lang`           | `Lang`               | 语言，`'zho'` / `'eng'` / `'fra'` / `'deu'` 等共 17 种               |
+| `tz`             | `TimezoneConfig`     | 时区配置（默认 `{'name': 'Asia/Shanghai', 'offset': 480}`）          |
+| `voice`          | `bool`               | 启用无障碍语音验证（需要 `[voice]`）                                 |
+| `seed`           | `str \| int`         | 指纹随机种子，统一驱动设备预设、UA、TLS 仿真、`ce` 与 `GeeToken`     |
+| `android`        | `AndroidConfig`      | 宿主应用信息（`app`、`pkg_name`、`pkg_sign`、`app_version`、`build`）；`client_type='android'` 时必填 |
+| `client_options` | `wreq.ClientConfig`  | 透传给 `wreq.Client(...)` 的 kwargs 字典（代理、请求头、仿真等）     |
+| `pt`             | `Encryption \| None` | 加密协议模式（`0` / `1` / `2`）；省略时自动选择                      |
 
 <a id="data-models"></a>
 

@@ -90,11 +90,15 @@ def _jitter_inside(pt: Point, jitter: float) -> Point:
     )
 
 
-def _build_payload(cfg: BaseConfig, events: Sequence[PointerEvent]) -> TrackPayload:
+def _build_payload(
+    cfg: BaseConfig,
+    events: Sequence[PointerEvent],
+    pointer_type: PointerType = PointerType.MOUSE,
+) -> TrackPayload:
     """Wrap built ``events`` into the full payload with an ``s``/``e`` ms window."""
     begin_ms = int(time.time() * 1000)
     return {
-        'm': PointerType.MOUSE,
+        'm': pointer_type,
         'w': cfg.w,
         'h': cfg.h,
         's': begin_ms,
@@ -107,6 +111,7 @@ def _gen_click_sequence(
     cfg: MultiClickConfig | NineConfig,
     targets: Sequence[Point],
     submit: Point | None = None,
+    pointer_type: PointerType = PointerType.MOUSE,
 ) -> tuple[TrackPayload, int]:
     """Build a multi-click track: move to each ``target`` and click, optionally
     finishing with one more click on ``submit``. Move times are split by random
@@ -122,21 +127,30 @@ def _gen_click_sequence(
     moves = [max(int(move_total * w / denom), 1) for w in weights]
     moves[-1] = max(move_total - sum(moves[:-1]), 1)
 
-    tb = TrackBuilder(_random_origin(cfg))
-    move_times = iter(moves)
-    for target, delay in zip(targets, release_delays, strict=False):
-        tb.move_to(*target, next(move_times)).click(delay)
-    if submit is not None:
-        tb.move_to(*submit, next(move_times)).click(release_delays[-1])
+    if pointer_type == PointerType.TOUCH:
+        tb = TrackBuilder(targets[0]).click(release_delays[0])
+        rest = [*targets[1:], *([submit] if submit is not None else [])]
+        for target, move_ms, delay in zip(
+            rest, moves[1:], release_delays[1:], strict=False
+        ):
+            tb.jump_to(target[0], target[1], move_ms).click(delay)
+    else:
+        tb = TrackBuilder(_random_origin(cfg))
+        move_times = iter(moves)
+        for target, delay in zip(targets, release_delays, strict=False):
+            tb.move_to(*target, next(move_times)).click(delay)
+        if submit is not None:
+            tb.move_to(*submit, next(move_times)).click(release_delays[-1])
     events = tb.build()
 
-    return _build_payload(cfg, events), events[-1][0]
+    return _build_payload(cfg, events, pointer_type), events[-1][0]
 
 
 def _gen_two_click_track(
     cfg: TwoClickConfig,
     cells: tuple[tuple[int, int], tuple[int, int]],
     center: Callable[[int, int], Point],
+    pointer_type: PointerType = PointerType.MOUSE,
 ) -> tuple[TrackPayload, int]:
     """Shared skeleton for two-click captchas (winlinze/match).
 
@@ -154,15 +168,23 @@ def _gen_two_click_track(
     move1 = int(passtime * random.uniform(*cfg.move_ratio))
     move2 = max(passtime - move1 - release_delay - release_delay2, 1)
 
-    tb = TrackBuilder(_random_origin(cfg))
-    tb.move_to(*target1, move1).click(release_delay)
-    tb.move_to(*target2, move2).click(release_delay2)
+    if pointer_type == PointerType.TOUCH:
+        tb = TrackBuilder(target1).click(release_delay)
+        tb.jump_to(target2[0], target2[1], move1 + move2).click(release_delay2)
+    else:
+        tb = TrackBuilder(_random_origin(cfg))
+        tb.move_to(*target1, move1).click(release_delay)
+        tb.move_to(*target2, move2).click(release_delay2)
     events = tb.build()
 
-    return _build_payload(cfg, events), events[-1][0]
+    return _build_payload(cfg, events, pointer_type), events[-1][0]
 
 
-def gen_slide_track(set_left: int) -> tuple[TrackPayload, int]:
+def gen_slide_track(
+    set_left: int,
+    *,
+    pointer_type: PointerType = PointerType.MOUSE,
+) -> tuple[TrackPayload, int]:
     """Build a slide-captcha drag track for ``set_left`` px offset.
 
     Returns ``(payload, passtime)`` where ``payload`` is the full track payload
@@ -170,22 +192,29 @@ def gen_slide_track(set_left: int) -> tuple[TrackPayload, int]:
     pointer events) and ``passtime`` is the drag duration in milliseconds.
     """
     cfg = TrackConfig.slide
-    tb = TrackBuilder(_random_origin(cfg))
     passtime = random.randint(*cfg.passtime)
     start = random.uniform(*cfg.start_x)
-    tb.move_to(
-        start, random.uniform(*cfg.y), random.randint(*cfg.press_duration)
-    ).down()
+    start_y = random.uniform(*cfg.y)
+    if pointer_type == PointerType.TOUCH:
+        tb = TrackBuilder((start, start_y)).down()
+    else:
+        tb = (
+            TrackBuilder(_random_origin(cfg))
+            .move_to(start, start_y, random.randint(*cfg.press_duration))
+            .down()
+        )
     tb.move_to(start + set_left / cfg.w, random.uniform(*cfg.y), passtime).end()
     events = tb.build()
 
-    return _build_payload(cfg, events), passtime
+    return _build_payload(cfg, events, pointer_type), passtime
 
 
 def gen_svg_track(
     cell: tuple[int, int],
     cols: int,
     duration: int,
+    *,
+    pointer_type: PointerType = PointerType.MOUSE,
 ) -> TrackPayload:
     """Build a click track for an SVG captcha grid cell.
 
@@ -202,15 +231,20 @@ def gen_svg_track(
     release_delay = random.randint(*cfg.release_delay)
     move_duration = max(duration - release_delay, 1)
 
-    tb = TrackBuilder(_random_origin(cfg))
-    tb.move_to(*target, move_duration).click(release_delay)
+    if pointer_type == PointerType.TOUCH:
+        tb = TrackBuilder(target).click(release_delay)
+    else:
+        tb = TrackBuilder(_random_origin(cfg))
+        tb.move_to(*target, move_duration).click(release_delay)
     events = tb.build()
 
-    return _build_payload(cfg, events)
+    return _build_payload(cfg, events, pointer_type)
 
 
 def gen_winlinze_track(
     cells: tuple[tuple[int, int], tuple[int, int]],
+    *,
+    pointer_type: PointerType = PointerType.MOUSE,
 ) -> tuple[TrackPayload, int]:
     """Build a two-click track for the winlinze (goban) captcha.
 
@@ -227,11 +261,13 @@ def gen_winlinze_track(
             (19 * r + 4) / 100 + 20.5 / cfg.h,
         )
 
-    return _gen_two_click_track(cfg, cells, center)
+    return _gen_two_click_track(cfg, cells, center, pointer_type)
 
 
 def gen_match_track(
     cells: tuple[tuple[int, int], tuple[int, int]],
+    *,
+    pointer_type: PointerType = PointerType.MOUSE,
 ) -> tuple[TrackPayload, int]:
     """Build a two-click track for the match (3-in-a-row) captcha.
 
@@ -247,12 +283,14 @@ def gen_match_track(
             (33.4 * j + 16.7) / 100,
         )
 
-    return _gen_two_click_track(cfg, cells, center)
+    return _gen_two_click_track(cfg, cells, center, pointer_type)
 
 
 def gen_click_track(
     clicks: Sequence[Point],
     with_submit: bool | None = None,
+    *,
+    pointer_type: PointerType = PointerType.MOUSE,
 ) -> tuple[TrackPayload, int]:
     """Build a multi-click track for image-click captchas (icon/word/phrase).
 
@@ -282,11 +320,14 @@ def gen_click_track(
     if with_submit:
         submit = _jitter_inside(cfg.submit_xy, cfg.jitter * 0.5)
 
-    return _gen_click_sequence(cfg, targets, submit)
+    return _gen_click_sequence(cfg, targets, submit, pointer_type)
 
 
 def gen_nine_track(
-    cells: Sequence[tuple[int, int]], cols: int = 3
+    cells: Sequence[tuple[int, int]],
+    cols: int = 3,
+    *,
+    pointer_type: PointerType = PointerType.MOUSE,
 ) -> tuple[TrackPayload, int]:
     """Build a multi-click track for the nine (3x3 grid) captcha.
 
@@ -306,4 +347,4 @@ def gen_nine_track(
         for row, col in cells
     ]
 
-    return _gen_click_sequence(cfg, targets)
+    return _gen_click_sequence(cfg, targets, pointer_type=pointer_type)

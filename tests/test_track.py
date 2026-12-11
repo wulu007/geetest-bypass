@@ -265,3 +265,37 @@ def test_gen_nine_track():
         ex, ey = (col - 0.5) / 3, (row - 0.5) / 3
         assert abs(down[1] - ex) <= TrackConfig.nine.jitter + 0.01
         assert abs(down[2] - ey) <= TrackConfig.nine.jitter + 0.01
+
+
+def test_touch_tracks():
+    from wulu_geetest_bypass.track import (
+        PointerType,
+        TrackType,
+        gen_click_track,
+        gen_match_track,
+        gen_nine_track,
+        gen_slide_track,
+        gen_svg_track,
+        gen_winlinze_track,
+    )
+
+    slide_payload, passtime = gen_slide_track(100, pointer_type=PointerType.TOUCH)
+    assert slide_payload['m'] == PointerType.TOUCH
+    assert slide_payload['p'][0][3] == TrackType.START
+    assert slide_payload['p'][1][3] == TrackType.DOWN
+    assert slide_payload['p'][0][:3] == slide_payload['p'][1][:3]
+    assert slide_payload['p'][-1][3] == TrackType.END
+    assert slide_payload['p'][-1][0] == passtime
+
+    for payload in (
+        gen_svg_track((1, 2), 3, 1200, pointer_type=PointerType.TOUCH),
+        gen_match_track(((0, 0), (0, 1)), pointer_type=PointerType.TOUCH)[0],
+        gen_winlinze_track(((0, 0), (1, 1)), pointer_type=PointerType.TOUCH)[0],
+        gen_click_track([(0.2, 0.3), (0.6, 0.7)], pointer_type=PointerType.TOUCH)[0],
+        gen_nine_track([(1, 1), (2, 2)], pointer_type=PointerType.TOUCH)[0],
+    ):
+        assert payload['m'] == PointerType.TOUCH
+        assert payload['p'][0][3] == TrackType.START
+        assert payload['p'][1][3] == TrackType.DOWN
+        assert payload['p'][0][:3] == payload['p'][1][:3]
+        assert all(e[3] != TrackType.MOVE for e in payload['p'])

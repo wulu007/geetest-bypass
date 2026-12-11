@@ -81,8 +81,20 @@
         padding: 16px 20px 24px;
       }
       @media (max-width: 980px) {
+        body {
+          height: auto;
+          min-height: 100dvh;
+        }
         .wrap {
           grid-template-columns: 1fr;
+          grid-template-rows: auto;
+          flex: none;
+          padding: 12px 12px 24px;
+        }
+        .tab-body > .log,
+        .tab-body > pre {
+          min-height: 260px;
+          max-height: 60dvh;
         }
       }
       .panel {
@@ -952,12 +964,45 @@
         refreshEnvWarn()
         log('info', '配置已重置为默认值')
       })
+      async function copyText(text, btn) {
+        if (navigator.clipboard && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(text)
+            flashCopied(btn)
+            return true
+          } catch {}
+        }
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.setAttribute('readonly', '')
+        ta.style.position = 'fixed'
+        ta.style.top = '-9999px'
+        ta.style.left = '-9999px'
+        document.body.appendChild(ta)
+        ta.focus()
+        ta.select()
+        ta.setSelectionRange(0, text.length)
+        let ok = false
+        try {
+          ok = document.execCommand('copy')
+        } catch {}
+        ta.remove()
+        if (ok) flashCopied(btn)
+        return ok
+      }
+      function flashCopied(btn) {
+        if (!btn) return
+        const prev = btn.textContent
+        btn.textContent = '已复制'
+        setTimeout(() => {
+          btn.textContent = prev
+        }, 1200)
+      }
       $('#btn-copy').addEventListener('click', async () => {
         const text = JSON.stringify(readForm(), null, 2)
-        try {
-          await navigator.clipboard.writeText(text)
+        if (await copyText(text, $('#btn-copy'))) {
           log('ok', '配置已复制到剪贴板')
-        } catch (e) {
+        } else {
           log('warn', '复制失败，请手动选择：' + text)
         }
       })
@@ -976,11 +1021,10 @@
       }
       $('#btn-copy-result').addEventListener('click', async () => {
         const text = $(TAB_PRE[activeTab]).textContent
-        try {
-          await navigator.clipboard.writeText(text)
+        if (await copyText(text, $('#btn-copy-result'))) {
           log('ok', '已复制', text.length + ' 字符')
-        } catch (e) {
-          log('warn', '复制失败：' + e.message)
+        } else {
+          log('warn', '复制失败，当前环境不支持自动复制')
         }
       })
 
