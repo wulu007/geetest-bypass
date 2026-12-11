@@ -21,10 +21,14 @@ def sign_gid(fp: str, ts: str) -> tuple[str, str]:
     return f'G02-{ts}-{fp}-{tail_b64}', digest.hex()[-16:]
 
 
+def _sha256_str(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def sign_content(content: str) -> str:
     if not content:
         return ''
-    return hashlib.sha256(content.encode('utf-8')).hexdigest()
+    return _sha256_str(content.encode('utf-8'))
 
 
 def encrypt_geetoken(
@@ -45,7 +49,8 @@ def encrypt_geetoken(
         )
 
     if iv is None:
-        iv = os.urandom(8).hex().encode('ascii')
+        # 8 random hex chars + first 4 bytes (8 hex chars) of SHA-256(payload), matching sub_53DD4
+        iv = f'{os.urandom(4).hex()}{_sha256_str(payload)[:8]}'.encode('ascii')
     elif len(iv) != 16:
         raise ValueError(f'iv must be 16 bytes, got {len(iv)}')
 

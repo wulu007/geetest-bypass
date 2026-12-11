@@ -105,6 +105,20 @@ def test_geetoken_roundtrip():
     assert data['gid']['name'] == 'geeid'
 
 
+def test_geetoken_iv_binds_sha256_prefix():
+    plain = b'{"a":1}'
+    encoded = encrypt_geetoken(plain)
+    packet = base64.b64decode(encoded)
+    iv = packet[5:21]
+    assert iv[8:] == hashlib.sha256(plain).hexdigest()[:8].encode('ascii')
+
+    # Golden vector aligned with libgtc4core.so sub_53DD4
+    golden = 'R0VFAAUxMTIyMzM0NDAxNWFiZDdmAAAAECc8nwc1mlvLNbq5fbAGXQs='
+    fixed_iv = b'11223344' + hashlib.sha256(plain).hexdigest()[:8].encode('ascii')
+    assert encrypt_geetoken(plain, iv=fixed_iv) == golden
+    assert decrypt_geetoken(golden) == {'a': 1}
+
+
 def test_geetoken_without_dev():
     token_model = GeeToken(ts=1733660000)
     decoded = decrypt_geetoken(encrypt_geetoken(token_model))
