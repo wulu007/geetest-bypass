@@ -8,9 +8,11 @@
 
 <p align="center">
   <a href="https://github.com/wulu007/geetest-bypass/actions"><img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/wulu007/geetest-bypass/ci.yml?label=CI&logo=github"></a>
+  <a href="https://pypi.org/project/wulu-geetest-bypass/"><img src="https://img.shields.io/pypi/v/wulu-geetest-bypass?color=blue&logo=pypi&logoColor=white" alt="PyPI"></a>
   <a href="https://pypi.org/project/wulu-geetest-bypass/"><img src="https://img.shields.io/badge/python-3.11+-blue?logo=python&logoColor=white" alt="Python"></a>
   <a href="https://github.com/wulu007/geetest-bypass/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License"></a>
   <a href="https://github.com/wulu007/geetest-bypass"><img src="https://img.shields.io/badge/geetest-v4-orange" alt="Geetest v4"></a>
+  <a href="https://github.com/wulu007/geetest-bypass/issues/32"><img src="https://img.shields.io/badge/clients-web%20%7C%20android-brightgreen" alt="Clients"></a>
   <a href="https://pypi.org/project/wulu-geetest-bypass/"><img src="https://static.pepy.tech/personalized-badge/wulu-geetest-bypass?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads" alt="downloads"></a>
 </p>
 
@@ -29,6 +31,7 @@
 - 🕹️ **Granular Step-by-Step Flow** — Separate `load()` and `verify()` steps for intercepting payloads and tokens.
 - ♿ **Accessible Voice Bypass** — Seamlessly switch to offline speech recognition when the voice channel is enabled.
 - 🔌 **Extensible Solver Registry** — Easily plug in custom OCR / Vision models, or override built-in solvers.
+- 📱 **Android Client Support** — Built-in `GeeToken` generation, `w.mi` payload, WebView `User-Agent` / `Sec-Ch-Ua` alignment, and `seed`-driven device fingerprints.
 - 🌐 **Advanced Networking** — Native support for proxy chains, browser TLS fingerprint emulation, and custom headers.
 
 <a id="supported-risk-types"></a>
@@ -226,35 +229,62 @@ Geetest.register_solver('slide', my_custom_slide_solver)
 def my_custom_slide_solver(bg, slice, ypos): ...
 ```
 
-### Proxy and HTTP client configuration
+### Android client (`client_type='android'`)
 
-`Geetest` forwards all HTTP concerns to `wreq`, so proxies, custom headers, and client emulation are configured once at construction time. Pass a `ClientConfig` via `client_options`, or an already-constructed client via `client` (which takes priority):
+Pass `client_type='android'` together with an [`AndroidConfig`](#configuration--geetestoptions) describing the host app. An instance-level `seed` (auto-generated if omitted) keeps the device preset, WebView `User-Agent` / `Sec-Ch-Ua` headers, TLS emulation, `ce`, `mi.geeid`, and `GeeToken` aligned:
 
 ```python
-from wreq import Client, ClientConfig
+from wulu_geetest_bypass import AndroidConfig, Geetest
 
-config = ClientConfig(...)  # proxy chains, headers, emulation, timeouts, ...
+g = Geetest(
+    captcha_id='your_captcha_id',
+    risk_type='slide',
+    client_type='android',
+    seed='device-001',
+    android=AndroidConfig(
+        app='MyApp',
+        pkg_name='com.example.app',
+        pkg_sign='AA:BB:CC:...',
+        app_version='1.0.0',
+        build='100',
+    ),
+)
+result = await g.resolve()
+```
 
-g = Geetest(captcha_id='your_captcha_id', risk_type='slide', client_options=config)
-# equivalent, when you need to build the client yourself first:
-g = Geetest(captcha_id='your_captcha_id', risk_type='slide', client=Client(config))
+> **Note**: On Android, `User-Agent`, `Sec-Ch-Ua*`, and `X-Requested-With` are derived from `seed` and `AndroidConfig` so HTTP headers stay consistent with `ce` and `GeeToken`.
+
+### Proxy and HTTP client configuration
+
+`Geetest` forwards HTTP options to `wreq.Client(**client_options)`, so proxies, custom headers, and client emulation are configured once at construction time via `client_options`:
+
+```python
+g = Geetest(
+    captcha_id='your_captcha_id',
+    risk_type='slide',
+    client_options={
+        'proxy': 'http://127.0.0.1:8080',
+        'headers': {'Accept-Language': 'zh-CN,zh;q=0.9'},
+    },
+)
 ```
 
 ## 📖 API Reference
 
 ### Configuration — `Geetest(**options)`
 
-| Parameter         | Type                  | Description                                                  |
-| ----------------- | --------------------- | ------------------------------------------------------------ |
-| `captcha_id`      | `str`                 | Verification ID (required)                                   |
-| `risk_type`       | `RiskType`            | Risk type, default `'ai'`                                    |
-| `client_type`     | `ClientType`          | Client type, `'web'` / `'web_mobile'` / `'android'` / `'ios'` |
-| `lang`            | `Lang`                | Language, `'zho'` / `'eng'` / `'fra'` / `'deu'` and 13 more  |
-| `challenge`       | `str`                 | Custom challenge (auto-generated if omitted)                 |
-| `user_info`       | `Any`                 | Extra user info (reserved)                                   |
-| `voice`           | `bool`                | Enable accessible voice verification (requires `[voice]`)    |
-| `client_options`  | `wreq.ClientConfig`   | HTTP client config (proxy, headers, emulation, etc.)         |
-| `client`          | `wreq.Client \| None` | Custom HTTP client (takes priority over `client_options`)    |
+| Parameter        | Type                  | Description                                                            |
+| ---------------- | --------------------- | ---------------------------------------------------------------------- |
+| `captcha_id`     | `str`                 | Verification ID (required)                                             |
+| `risk_type`      | `RiskType`            | Risk type, default `'ai'`                                              |
+| `client_type`    | `ClientType`          | Client type, `'web'` / `'web_mobile'` / `'android'` / `'ios'`          |
+| `lang`           | `Lang`                | Language, `'zho'` / `'eng'` / `'fra'` / `'deu'` and 13 more            |
+| `tz`             | `TimezoneConfig`      | Timezone (`{'name': 'Asia/Shanghai', 'offset': 480}` by default)       |
+| `voice`          | `bool`                | Enable accessible voice verification (requires `[voice]`)              |
+| `seed`           | `str \| int`          | Seed for deterministic device preset, UA, emulation, `ce`, `GeeToken`  |
+| `android`        | `AndroidConfig`       | Host app metadata (`app`, `pkg_name`, `pkg_sign`, `app_version`, `build`); required when `client_type='android'` |
+| `client_options` | `wreq.ClientConfig`   | Kwargs dict passed to `wreq.Client(...)` (proxy, headers, emulation)   |
+| `pt`             | `Encryption \| None`  | Encryption mode (`0` / `1` / `2`); auto-selected when omitted          |
 
 ### Data models
 
