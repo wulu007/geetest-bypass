@@ -20,6 +20,7 @@ from wulu_geetest_bypass.fp import (
 )
 from wulu_geetest_bypass.geetoken import gen_geetoken
 from wulu_geetest_bypass.track import (
+    PointerType,
     gen_click_track,
     gen_match_track,
     gen_nine_track,
@@ -196,7 +197,12 @@ class Geetest:
         if self.pt is not None:
             data['pt'] = self.pt.value
 
-        ans = self.auto_solve(data)
+        pointer_type = (
+            PointerType.TOUCH
+            if self.client_type in ('android', 'ios', 'web_mobile')
+            else PointerType.MOUSE
+        )
+        ans = self.auto_solve(data, pointer_type=pointer_type)
         cfg = Config.from_static_path(data.get('static_path'))
         if not (cfg.track_enable if self.track_enable is None else self.track_enable):
             ans.pop('track', None)
@@ -288,7 +294,12 @@ class Geetest:
         return build_w(json.dumps(payload, separators=(',', ':')), int(data['pt']))
 
     @classmethod
-    def auto_solve(cls, data: WPayload):
+    def auto_solve(
+        cls,
+        data: WPayload,
+        *,
+        pointer_type: PointerType = PointerType.MOUSE,
+    ):
         ct = data['captcha_type']
         solver = cls._solvers.get(ct)
         if solver is None:
@@ -302,7 +313,9 @@ class Geetest:
                 set_left = solver(data['bg'], data['slice'], data['ypos'])
                 ans['setLeft'] = set_left
                 ans['userresponse'] = set_left / 1.0059466666666665 + 2
-                ans['track'], ans['passtime'] = gen_slide_track(set_left)
+                ans['track'], ans['passtime'] = gen_slide_track(
+                    set_left, pointer_type=pointer_type
+                )
             case 'svg_seed' | 'svg_icon':
                 from .solver.svg import frame_times, grid_cols
 
@@ -311,35 +324,47 @@ class Geetest:
                 ans['userresponse'] = point
                 ans['passtime'] = random.randint(start + 50, end - 50)
                 cols = rest[0] if rest else grid_cols(data['question_path'])
-                ans['track'] = gen_svg_track(point, cols, ans['passtime'])
+                ans['track'] = gen_svg_track(
+                    point, cols, ans['passtime'], pointer_type=pointer_type
+                )
             case 'match':
                 cells = solver(data['ques'])
                 if cells is None:
                     raise NotImplementedError('match: no matching-swap found')
                 ans['userresponse'] = cells
-                ans['track'], ans['passtime'] = gen_match_track(cells)
+                ans['track'], ans['passtime'] = gen_match_track(
+                    cells, pointer_type=pointer_type
+                )
             case 'winlinze':
                 cells = solver(data['ques'])
                 if cells is None:
                     raise NotImplementedError('winlinze: no winning move found')
                 ans['userresponse'] = cells
-                ans['track'], ans['passtime'] = gen_winlinze_track(cells)
+                ans['track'], ans['passtime'] = gen_winlinze_track(
+                    cells, pointer_type=pointer_type
+                )
             case 'icon' | 'word':
                 clicks = solver(data['imgs'], data['ques'])
                 ans['userresponse'] = format_userresponse(clicks)
-                ans['track'], ans['passtime'] = gen_click_track(clicks)
+                ans['track'], ans['passtime'] = gen_click_track(
+                    clicks, pointer_type=pointer_type
+                )
             case 'nine':
                 cells = solver(data['imgs'], data['ques'], data['nine_nums'])
                 if not cells:
                     raise NotImplementedError('nine: no cells found')
                 ans['userresponse'] = cells
-                ans['track'], ans['passtime'] = gen_nine_track(cells)
+                ans['track'], ans['passtime'] = gen_nine_track(
+                    cells, pointer_type=pointer_type
+                )
             case 'phrase':
                 ret = solver(data['imgs'])
                 if ret and isinstance(ret[0], (list, tuple)) and len(ret[0]) == 2:
                     clicks = ret
                     ans['userresponse'] = format_userresponse(clicks)
-                    ans['track'], ans['passtime'] = gen_click_track(clicks)
+                    ans['track'], ans['passtime'] = gen_click_track(
+                        clicks, pointer_type=pointer_type
+                    )
                 else:
                     ans['userresponse'] = ret
                     ans['passtime'] = random.randint(1000, 2000)

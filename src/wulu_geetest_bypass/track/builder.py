@@ -150,7 +150,20 @@ class TrackBuilder:
         """Mark the current position as a pointer-down (click) point."""
         self.down_points.append(self._cur)
         e = self._events[-1]
-        self._events[-1] = (*e[:3], TrackType.DOWN)
+        if e[3] == TrackType.START:
+            self._events.append((*e[:3], TrackType.DOWN))
+        else:
+            self._events[-1] = (*e[:3], TrackType.DOWN)
+        return self
+
+    def jump_to(self, x: float, y: float, delay: int) -> Self:
+        """Advance the timeline by ``delay`` ms and press at ``(x, y)`` without MOVE events."""
+        self._cur = (x, y)
+        self.down_points.append(self._cur)
+        self.duration += delay
+        self._events.append(
+            (self._events[-1][0] + delay, *_percent_round(self._cur), TrackType.DOWN)
+        )
         return self
 
     def move_to(self, x: float, y: float, duration: int) -> Self:
@@ -178,7 +191,8 @@ class TrackBuilder:
         Produces the auto-submit click trailing pattern: a DOWN event immediately
         followed by an END event at the same position, with no movement in between.
         """
-        self.down()
+        if self._events[-1][3] != TrackType.DOWN:
+            self.down()
         self._events.append(
             (
                 self._events[-1][0] + release_delay,
