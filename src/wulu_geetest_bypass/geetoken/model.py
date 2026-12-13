@@ -49,9 +49,9 @@ class RiskInfo:
     """GeeToken `data.test` 风险检测"""
 
     root: list[str] = field(default_factory=list)  # Root 文件与特征列表
-    root_remount: list[str] = field(
+    runtime_risk: list[str] = field(
         default_factory=list
-    )  # Root/重挂载/可写目录特征列表
+    )  # FakeLocation / Frida gmain 线程检测 (rrt)
     debug: int = 0  # 调试器检测
     emulator: int = 0  # 模拟器检测
     sys_anomaly: int = 0  # 系统/环境特征异常检测
@@ -67,7 +67,7 @@ class RiskInfo:
     def to_dict(self) -> dict[str, Any]:
         return {
             'r': list(self.root),
-            'rrt': list(self.root_remount),
+            'rrt': list(self.runtime_risk),
             'd': self.debug,
             'e': self.emulator,
             's': self.sys_anomaly,
@@ -80,6 +80,122 @@ class RiskInfo:
             'v': self.vpn,
             'bid': self.boot_id,
         }
+
+
+@dataclass
+class GuardRiskInfo:
+    """GeeGuard (`GGD`) `data.test` 完整风险检测"""
+
+    ir: int = 0  # 综合 Root/Hook/环境异常标记
+    edp: list[str] = field(default_factory=list)  # 命中的异常分类短标签
+    ka: dict[str, str] = field(default_factory=lambda: {'st': '-2'})  # Key Attestation
+    iam: int = 0  # 模拟位置 (mock_location)
+    idse: int = 0  # 开发者模式 (development_settings_enabled)
+    iod: int = 0  # USB 调试 (adb_enabled)
+    idv: int = 0  # FLAG_DEBUGGABLE 调试标记
+    ads: str = 'stopped'  # init.svc.adbd 服务状态
+    dtp: int = 0  # TracerPid 调试检测
+    idc: int = 0  # Debug.isDebuggerConnected()
+    xpd: int = 0  # Xposed 类探测
+    sub: int = 0  # Substrate 检测
+    slp: int = 0  # Hook/注入状态标志
+    smp: list[str] = field(default_factory=list)  # /proc/{pid}/maps 注入特征库
+    sh: str = ''  # libgtcore.so 代码段完整性哈希
+    nhdp: list[str] = field(default_factory=list)  # 原生 libc/dl Hook 检测
+    fi: dict[str, Any] = field(default_factory=dict)  # Frida 注入环境探测
+    ghdp: list[str] = field(default_factory=list)  # GOT/MAPS Hook 检测
+    rtp: list[str] = field(default_factory=list)  # 作弊/Hook 包名扫描 (API <= 29)
+    rrt: list[str] = field(default_factory=list)  # FakeLocation / Frida gmain 线程
+    rrs: list[str] = field(default_factory=list)  # 云真机/投屏控制服务
+    rmp: list[str] = field(default_factory=list)  # /proc/self/mountpoints 模拟器特征
+    pm: list[str] = field(default_factory=list)  # /proc/{pid}/maps 映射行数
+    sp: list[str] = field(default_factory=list)  # maps fd readlink 重定向检测
+    ro: list[str] = field(default_factory=list)  # 容器与 addon.d 检测
+    sfp: list[str] = field(default_factory=list)  # QEMU/VBox/模拟器文件路径扫描
+    iss: int = 0  # 固定占位返回值
+    py: dict[str, str] = field(default_factory=dict)  # HTTP 代理 (host/port)
+    onv: int = 0  # VPN 连接状态
+    gas: list[str] = field(default_factory=list)  # 已启用无障碍服务列表
+    lauf: str = ''  # 默认桌面安装时间 (UTC %Y-%m-%d %H:%M:%S)
+    lauv: str = ''  # 默认桌面 versionName
+    laun: str = ''  # 默认桌面名称
+    lau: str = ''  # 默认桌面包名
+    pat: str = ''  # 应用私有目录 (/data/user/0/<pkg>/files)
+    sen: list[str] = field(default_factory=list)  # 原生传感器列表
+    sou: str = ''  # /proc/asound/card0/id
+    suv: str = ''  # su -v 输出
+    mua: str = 'Android-Mms/2.0'  # TelephonyManager.getMmsUserAgent()
+    brl: dict[str, str] = field(default_factory=dict)  # 硬件与系统校验子对象 (11 键)
+    sb: int = 50  # 屏幕亮度 (screen_brightness)
+    build: dict[str, str] = field(default_factory=dict)  # 系统属性子对象 (17 键)
+    nnp: int = 0  # prctl(PR_GET_NO_NEW_PRIVS)
+    srs: int = -101  # 录屏状态 (Android 15+ 为 0, 低版本 -101)
+    boot_id: str = ''  # /proc/sys/kernel/random/boot_id
+    sdi: str = ''  # /sys/block/mmcblk0/device/cid
+    sat: dict[str, str] = field(default_factory=dict)  # 关键目录 stat 时间戳与 inode
+    fit: str = '0'  # firstInstallTime / 1000
+    lut: str = '0'  # lastUpdateTime / 1000
+
+    def to_dict(self) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            'ir': self.ir,
+            'edp': list(self.edp),
+            'ka': dict(self.ka),
+            'iam': self.iam,
+            'idse': self.idse,
+            'iod': self.iod,
+            'idv': self.idv,
+            'ads': self.ads,
+            'dtp': self.dtp,
+            'idc': self.idc,
+            'xpd': self.xpd,
+            'sub': self.sub,
+            'slp': self.slp,
+            'smp': list(self.smp),
+            'sh': self.sh,
+            'nhdp': list(self.nhdp),
+            'fi': dict(self.fi),
+            'ghdp': list(self.ghdp),
+            'rtp': list(self.rtp),
+            'rrt': list(self.rrt),
+            'rrs': list(self.rrs),
+            'rmp': list(self.rmp),
+            'pm': list(self.pm),
+            'sp': list(self.sp),
+            'ro': list(self.ro),
+            'sfp': list(self.sfp),
+            'iss': self.iss,
+            'py': dict(self.py),
+            'onv': self.onv,
+            'gas': list(self.gas),
+        }
+        if self.lauf:
+            result['lauf'] = self.lauf
+        if self.lauv:
+            result['lauv'] = self.lauv
+        if self.laun:
+            result['laun'] = self.laun
+        result.update(
+            {
+                'lau': self.lau,
+                'pat': self.pat,
+                'sen': list(self.sen),
+                'sou': self.sou,
+                'suv': self.suv,
+                'mua': self.mua,
+                'brl': dict(self.brl),
+                'sb': self.sb,
+                'build': dict(self.build),
+                'nnp': self.nnp,
+                'srs': self.srs,
+                'bid': self.boot_id,
+                'sdi': self.sdi,
+                'sat': dict(self.sat),
+                'fit': self.fit,
+                'lut': self.lut,
+            }
+        )
+        return result
 
 
 @dataclass
@@ -129,7 +245,7 @@ class GeeToken:
     """GeeToken 根载荷结构"""
 
     gid: GidInfo = field(default_factory=GidInfo)  # 设备指纹
-    test: RiskInfo = field(default_factory=RiskInfo)  # 风险检测
+    test: RiskInfo | GuardRiskInfo = field(default_factory=RiskInfo)  # 风险检测
     dev: DeviceInfo | None = None  # 设备信息 (关闭 isDevInfo 时为 None)
     app_id: str = '54847f3301740c85982a1d3d566bd24e'  # 极验应用 ID
     lib_ver: str = '2.7.1.1'  # 原生库版本号

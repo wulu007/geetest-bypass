@@ -19,8 +19,10 @@ from wulu_geetest_bypass.geetoken import (
     DeviceInfo,
     GeeToken,
     GidInfo,
+    GuardRiskInfo,
     RiskInfo,
     build_geetoken,
+    build_guard_risk_info,
     decrypt_geetoken,
     encrypt_geetoken,
     gen_geetoken,
@@ -324,3 +326,124 @@ def test_geetest_seed_consistency():
     assert g1['client_type'] == 'android'
     assert g3['fp'] != g1['fp']
     assert g3['ts'] != g1['ts']
+
+
+def test_guard_risk_info():
+    default_dict = GuardRiskInfo().to_dict()
+    assert len(default_dict) == 46
+    assert default_dict['ir'] == 0
+    assert default_dict['ka'] == {'st': '-2'}
+    assert default_dict['ads'] == 'stopped'
+    assert default_dict['mua'] == 'Android-Mms/2.0'
+    assert default_dict['srs'] == -101
+    assert 'lauf' not in default_dict
+
+    full = GuardRiskInfo(
+        lauf='1970-01-02 21:42:01',
+        lauv='RELEASE-8.01.03.308-261102-11171006-R',
+        laun='系统桌面',
+        lau='com.miui.home',
+        pat='/data/user/0/com.example.demo/files',
+        sb=79,
+        srs=0,
+        boot_id='ab326364-5210-4631-834a-6a08976409e6',
+    )
+    full_dict = full.to_dict()
+    assert list(full_dict.keys()) == [
+        'ir',
+        'edp',
+        'ka',
+        'iam',
+        'idse',
+        'iod',
+        'idv',
+        'ads',
+        'dtp',
+        'idc',
+        'xpd',
+        'sub',
+        'slp',
+        'smp',
+        'sh',
+        'nhdp',
+        'fi',
+        'ghdp',
+        'rtp',
+        'rrt',
+        'rrs',
+        'rmp',
+        'pm',
+        'sp',
+        'ro',
+        'sfp',
+        'iss',
+        'py',
+        'onv',
+        'gas',
+        'lauf',
+        'lauv',
+        'laun',
+        'lau',
+        'pat',
+        'sen',
+        'sou',
+        'suv',
+        'mua',
+        'brl',
+        'sb',
+        'build',
+        'nnp',
+        'srs',
+        'bid',
+        'sdi',
+        'sat',
+        'fit',
+        'lut',
+    ]
+
+    token = GeeToken(lib='GGD', lib_ver='2.7.4', test=full, ts=1797071265052)
+    decoded = decrypt_geetoken(encrypt_geetoken(token))
+    assert decoded['data']['test']['sb'] == 79
+    assert decoded['data']['test']['bid'] == 'ab326364-5210-4631-834a-6a08976409e6'
+
+
+def test_build_guard_risk_info_deterministic_and_consistent():
+    now_ms = 1_797_071_265_052
+    r1 = build_guard_risk_info('com.example.app', seed='guard-seed-1', now_ms=now_ms)
+    r2 = build_guard_risk_info('com.example.app', seed='guard-seed-1', now_ms=now_ms)
+    r3 = build_guard_risk_info('com.example.app', seed='guard-seed-2', now_ms=now_ms)
+    assert r1 == r2
+    assert r1 != r3
+
+    d1 = r1.to_dict()
+    assert len(d1) == 46
+    assert d1['lau'] == ''
+    assert 'lauf' not in d1
+    assert 'lauv' not in d1
+    assert 'laun' not in d1
+    assert d1['pat'] == '/data/user/0/com.example.app/files'
+    assert d1['build']['rbi'] in d1['build']['rbdi']
+    assert d1['build']['rpb'] == d1['brl']['soc']
+    assert d1['sou'] == ''
+    assert int(d1['fit']) <= int(d1['lut']) <= now_ms // 1000
+    assert len(d1['sen']) >= 5
+    assert set(d1['sat']) == {'b', 's', 'sam', 'saa'}
+    sam_ns, sam_ino, sam_op = d1['sat']['sam'].split('|')
+    saa_ns, saa_ino, saa_op = d1['sat']['saa'].split('|')
+    assert sam_ino == saa_ino
+    assert sam_op == 'm' and saa_op == 'a'
+    assert int(saa_ns) <= int(sam_ns) <= now_ms * 1_000_000
+
+    for preset in DEVICE_PRESETS:
+        info = build_guard_risk_info(preset=preset, seed='preset-check', now_ms=now_ms)
+        assert info.sou == ''
+        assert info.brl['pro'] == preset.product
+        assert info.brl['soc'] == preset.soc
+        assert info.build['gvb'] == preset.modem
+        assert info.sen == list(preset.sensors)
+        assert len(info.sen) >= 5
+
+    android14 = DevicePreset('Xiaomi', '23127PN0CC', '14', 1200, 2670, 0)
+    android15 = DevicePreset('Xiaomi', '24129PN74C', '15', 1200, 2670, 0)
+    assert build_guard_risk_info(preset=android14, seed='s', now_ms=now_ms).srs == -101
+    assert build_guard_risk_info(preset=android15, seed='s', now_ms=now_ms).srs == 0
