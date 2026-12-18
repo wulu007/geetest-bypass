@@ -154,3 +154,18 @@ def gen_ua(
     if client_type in ('web_mobile', 'h5'):
         return gen_android_chrome_ua(seed, chrome_version=chrome_version)
     return gen_desktop_ua(seed, chrome_version=chrome_version)
+
+
+def gen_dalvik_ua(
+    seed: Random | str | int | None = None,
+    *,
+    preset: DevicePreset | None = None,
+) -> str:
+    """Return a Dalvik/2.1.0 User-Agent for native Android HTTP clients."""
+    rand = seed if isinstance(seed, Random) else Random(seed)
+    device = preset or pick_device_preset(rand)
+    build_id = device.build_id or _pick_android_build(rand, device)
+    return (
+        f'Dalvik/2.1.0 (Linux; U; Android {device.os_version}; '
+        f'{device.model} Build/{build_id})'
+    )
