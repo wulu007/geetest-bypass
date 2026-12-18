@@ -26,6 +26,9 @@ class DevicePreset:
     fingerprint: str = ''  # ro.product.build.fingerprint
     modem: str = ''  # gsm.version.baseband
     sensors: tuple[str, ...] = ()  # 真实硬件传感器列表
+    battery_capacity: int | float = (
+        5000  # 电池容量 mAh (PowerProfile.getBatteryCapacity)
+    )
 
 
 DEVICE_PRESETS: tuple[DevicePreset, ...] = (
@@ -39,6 +42,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         2670,
         0,
         'Adreno (TM) 750',
+        battery_capacity=4610,
         manufacturer='Xiaomi',
         product='houji',
         soc='pineapple',
@@ -67,6 +71,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         2670,
         0,
         'Adreno (TM) 830',
+        battery_capacity=5400,
         manufacturer='Xiaomi',
         product='dada',
         soc='sun',
@@ -95,6 +100,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         2400,
         0,
         'Adreno (TM) 740',
+        battery_capacity=4500,
         manufacturer='Xiaomi',
         product='fuxi',
         soc='kalama',
@@ -178,6 +184,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         0,
         'Adreno (TM) 750',
         dpr=3.5,
+        battery_capacity=6550,
         manufacturer='Xiaomi',
         product='miro',
         soc='sun',
@@ -206,6 +213,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         0,
         'Adreno (TM) 830',
         dpr=3.5,
+        battery_capacity=6000,
         manufacturer='Xiaomi',
         product='zorn',
         soc='pineapple',
@@ -256,6 +264,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         2760,
         0,
         'Mali-G925-Immortalis MC12',
+        battery_capacity=5630,
         manufacturer='OPPO',
         product='PKB110',
         soc='mt6991',
@@ -278,6 +287,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         2412,
         0,
         'Mali-G610 MC6',
+        battery_capacity=4800,
         manufacturer='OPPO',
         product='PJV110',
         soc='mt6895',
@@ -301,6 +311,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         0,
         'Adreno (TM) 750',
         dpr=3.5,
+        battery_capacity=5400,
         manufacturer='OnePlus',
         product='PJD110',
         soc='pineapple',
@@ -324,6 +335,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         0,
         'Adreno (TM) 830',
         dpr=3.5,
+        battery_capacity=6000,
         manufacturer='OnePlus',
         product='PJZ110',
         soc='sun',
@@ -369,6 +381,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         2800,
         0,
         'Mali-G925-Immortalis MC12',
+        battery_capacity=5800,
         manufacturer='vivo',
         product='PD2405M',
         soc='mt6991',
@@ -414,6 +427,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         0,
         'Adreno (TM) 830',
         dpr=3.5,
+        battery_capacity=6150,
         manufacturer='vivo',
         product='PD2408',
         soc='sun',
@@ -497,6 +511,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         'Mali-G715',
         9,
         2.625,
+        battery_capacity=4575,
         manufacturer='Google',
         product='shiba',
         soc='zuma',
@@ -525,6 +540,7 @@ DEVICE_PRESETS: tuple[DevicePreset, ...] = (
         2856,
         1,
         'Mali-G715',
+        battery_capacity=4700,
         manufacturer='Google',
         product='caiman',
         soc='zumapro',

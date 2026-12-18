@@ -10,7 +10,15 @@ from urllib.parse import quote_plus
 from uuid import UUID
 
 from .crypto import encrypt_geetoken, sign_content, sign_gid
-from .model import DeviceInfo, GeeToken, GidInfo, GuardRiskInfo, RiskInfo
+from .model import (
+    BatteryInfo,
+    DeviceInfo,
+    GeeToken,
+    GidInfo,
+    GuardDeviceInfo,
+    GuardRiskInfo,
+    RiskInfo,
+)
 from ..fp.presets import DevicePreset, pick_device_preset
 
 _LAN_SUBNETS = ('192.168.1', '192.168.31', '192.168.0', '10.0.0')
@@ -172,6 +180,121 @@ def gen_sat(
     }
 
 
+def gen_battery(
+    seed: str | int | None = None,
+    *,
+    preset: DevicePreset | None = None,
+    now_ms: int | None = None,
+    level: int | None = None,
+    capacity: int | float | None = None,
+) -> BatteryInfo:
+    """生成一致的 Android 电池状态组"""
+    seed = seed if seed is not None else os.urandom(16).hex()
+    device_preset = preset or pick_device_preset(Random(seed))
+    dev_rand = Random(f'{seed}:battery')
+
+    raw_cap = capacity if capacity is not None else device_preset.battery_capacity
+    cap: int | float = int(raw_cap) if float(raw_cap).is_integer() else raw_cap
+    if level is not None:
+        lvl = max(0, min(100, level))
+    elif now_ms is not None:
+        step_ms = dev_rand.randint(300_000, 480_000)
+        offset = dev_rand.randint(0, 83)
+        lvl = 98 - ((now_ms // step_ms + offset) % 84)
+    else:
+        lvl = dev_rand.randint(15, 98)
+
+    mv_jitter = Random(f'{seed}:battery_mv').randint(-20, 20)
+    voltage = max(3450, min(4480, 3550 + int(lvl * 8.0) + mv_jitter))
+
+    return BatteryInfo(level=lvl, voltage=voltage, capacity=cap)
+
+
+_CARRIER_NAMES: dict[str, str] = {
+    '46000': '中国移动',
+    '46002': '中国移动',
+    '46004': '中国移动',
+    '46007': '中国移动',
+    '46008': '中国移动',
+    '46001': '中国联通',
+    '46006': '中国联通',
+    '46009': '中国联通',
+    '46003': '中国电信',
+    '46005': '中国电信',
+    '46011': '中国电信',
+    '46015': '中国广电',
+}
+_MEM_TOTAL_OPTIONS = ('7618432', '11842316', '15728640')
+_STORAGE_TOTAL_OPTIONS = (118_000_000_000, 239_000_000_000, 492_000_000_000)
+
+
+def _apk_resource_path(pkg_name: str, rand: Random) -> str:
+    if not pkg_name:
+        return ''
+    seg1 = base64.urlsafe_b64encode(rand.randbytes(16)).decode('ascii').rstrip('=')
+    seg2 = base64.urlsafe_b64encode(rand.randbytes(16)).decode('ascii').rstrip('=')
+    return f'/data/app/~~{seg1}/{pkg_name}-{seg2}/base.apk'
+
+
+def build_guard_device_info(
+    app: str,
+    pkg_name: str,
+    pkg_sign: str,
+    *,
+    app_version: str = '1.0.0',
+    build: str = '1',
+    preset: DevicePreset | None = None,
+    seed: str | int | None = None,
+    now_ms: int | None = None,
+    brightness: int | None = None,
+    sim_operator: str | None = None,
+    country: str = 'CN',
+    language: str = 'zh',
+) -> GuardDeviceInfo:
+    """按设备画像与 seed 构造一致的 `GuardDeviceInfo` (`GGD v2.7.4` `data.dev` 40 键)"""
+    seed = seed if seed is not None else os.urandom(16).hex()
+    rand = Random(f'{seed}:guard_dev')
+    device_preset = preset or pick_device_preset(Random(seed))
+    cur_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+
+    boot_epoch, _, boot_time = _derive_boot_state(seed, cur_ms)
+    battery = gen_battery(seed, preset=device_preset, now_ms=cur_ms)
+    op = sim_operator or rand.choice(('46000', '46001', '46011'))
+    carrier = _CARRIER_NAMES.get(op, '中国移动')
+    bri = brightness if brightness is not None else Random().randint(40, 60)
+
+    tsz = rand.choice(_STORAGE_TOTAL_OPTIONS) // 4096 * 4096
+    asz = int(tsz * rand.uniform(0.30, 0.75)) // 4096 * 4096
+
+    return GuardDeviceInfo(
+        app=quote_plus(app),
+        pkg_name=pkg_name,
+        pkg_sign=pkg_sign,
+        pkg_sign_v2=pkg_sign,
+        pkg_path=_apk_resource_path(pkg_name, rand),
+        platform=device_preset.platform,
+        model=device_preset.model,
+        os_version=device_preset.os_version,
+        app_version=app_version,
+        build=build,
+        battery=battery,
+        country=country,
+        language=language,
+        width=device_preset.width,
+        height=device_preset.height,
+        boot_time=boot_time,
+        brightness=bri,
+        scaled_density=device_preset.dpr,
+        sim_operator=op,
+        carrier=carrier,
+        mem_total=rand.choice(_MEM_TOTAL_OPTIONS),
+        total_storage=tsz,
+        avail_storage=asz,
+        ip=_random_lan_ip(rand, Random(f'{seed}:ip:{boot_epoch}')),
+        gpa=device_preset.gpa,
+    )
+
+
 def build_guard_risk_info(
     pkg_name: str = '',
     *,
@@ -291,6 +414,25 @@ def build_guard_risk_info(
     )
 
 
+def _build_gid_info(rand: Random, model: str, now_ms: int) -> GidInfo:
+    """按三级降级指纹策略生成 `GidInfo` (`3.0`/`sign`)"""
+    gid_ts = str(now_ms // 1000)
+    d_uuid = f'{UUID(int=rand.getrandbits(128), version=4).hex}{now_ms}'
+    fp = hashlib.sha256(d_uuid.encode('utf-8')).hexdigest()
+    gid_str, gid_sign = sign_gid(fp, gid_ts)
+    return GidInfo(
+        model=model,
+        d_uuid=d_uuid,
+        gid=gid_str,
+        sign=gid_sign,
+        fp=fp,
+        fp_kind='3',
+        ts=gid_ts,
+        mid=base64.b64encode(rand.randbytes(32)).decode('ascii'),
+        vmds=rand.randbytes(8).hex(),
+    )
+
+
 def build_geetoken(
     app: str,
     pkg_name: str,
@@ -312,14 +454,8 @@ def build_geetoken(
     rand = Random(seed)
     device_preset = preset or pick_device_preset(rand)
 
-    now_sec = time.time()
-    now_ms = int(now_sec * 1000)
-    gid_ts = str(int(now_sec))
-
-    # 三级降级指纹: 32 位无横杠小写 UUID hex + 13 位毫秒级时间戳 -> SHA-256 -> G02 签名
-    d_uuid = f'{UUID(int=rand.getrandbits(128), version=4).hex}{now_ms}'
-    fp = hashlib.sha256(d_uuid.encode('utf-8')).hexdigest()
-    gid_str, gid_sign = sign_gid(fp, gid_ts)
+    now_ms = int(time.time() * 1000)
+    gid_info = _build_gid_info(rand, device_preset.model, now_ms)
     boot_epoch, boot_id, boot_time = _derive_boot_state(seed, now_ms)
     content = f'{captcha_id}{challenge}{pkg_name}{sdk_version}'
 
@@ -339,17 +475,7 @@ def build_geetoken(
             ip=_random_lan_ip(rand, Random(f'{seed}:ip:{boot_epoch}')),
             gpa=device_preset.gpa,
         ),
-        gid=GidInfo(
-            model=device_preset.model,
-            d_uuid=d_uuid,
-            gid=gid_str,
-            sign=gid_sign,
-            fp=fp,
-            fp_kind='3',
-            ts=gid_ts,
-            mid=base64.b64encode(rand.randbytes(32)).decode('ascii'),
-            vmds=rand.randbytes(8).hex(),
-        ),
+        gid=gid_info,
         test=RiskInfo(boot_id=boot_id),
         sign=sign_content(content),
         ts=now_ms,
@@ -385,5 +511,116 @@ def gen_geetoken(
         preset=preset,
         seed=seed,
         extra_info=extra_info,
+    )
+    return encrypt_geetoken(token)
+
+
+def build_guard_geetoken(
+    app: str,
+    pkg_name: str,
+    pkg_sign: str,
+    *,
+    app_id: str | None = None,
+    content: str = '',
+    dev_info: bool = True,
+    outer_info: dict[str, Any] | None = None,
+    app_version: str = '1.0.0',
+    build: str = '1',
+    preset: DevicePreset | None = None,
+    seed: str | int | None = None,
+    now_ms: int | None = None,
+    brightness: int | None = None,
+    sim_operator: str | None = None,
+    country: str = 'CN',
+    language: str = 'zh',
+) -> GeeToken:
+    """构造完整的 GeeGuard (`GGD v2.7.4`) `GeeToken` 模型对象"""
+    seed = seed if seed is not None else os.urandom(16).hex()
+    rand = Random(seed)
+    device_preset = preset or pick_device_preset(rand)
+    cur_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+
+    bri = brightness if brightness is not None else Random().randint(40, 60)
+    op = sim_operator or rand.choice(('46000', '46001', '46011'))
+
+    dev = (
+        build_guard_device_info(
+            app,
+            pkg_name,
+            pkg_sign,
+            app_version=app_version,
+            build=build,
+            preset=device_preset,
+            seed=seed,
+            now_ms=cur_ms,
+            brightness=bri,
+            sim_operator=op,
+            country=country,
+            language=language,
+        )
+        if dev_info
+        else None
+    )
+    test = build_guard_risk_info(
+        pkg_name,
+        preset=device_preset,
+        seed=seed,
+        now_ms=cur_ms,
+        brightness=bri,
+        sim_operator=op,
+    )
+    gid = _build_gid_info(rand, device_preset.model, cur_ms)
+
+    return GeeToken(
+        gid=gid,
+        test=test,
+        dev=dev,
+        app_id=app_id,
+        lib_ver='2.7.4',
+        sign=sign_content(content) if content else '',
+        lib='GGD',
+        ts=cur_ms,
+        et=rand.randint(15, 85),
+        extra_info=dict(outer_info) if outer_info else {},
+    )
+
+
+def gen_guard_geetoken(
+    app: str,
+    pkg_name: str,
+    pkg_sign: str,
+    *,
+    app_id: str | None = None,
+    content: str = '',
+    dev_info: bool = True,
+    outer_info: dict[str, Any] | None = None,
+    app_version: str = '1.0.0',
+    build: str = '1',
+    preset: DevicePreset | None = None,
+    seed: str | int | None = None,
+    now_ms: int | None = None,
+    brightness: int | None = None,
+    sim_operator: str | None = None,
+    country: str = 'CN',
+    language: str = 'zh',
+) -> str:
+    """生成并加密返回完整的 GeeGuard (`GGD v2.7.4`) `GeeToken` 字符串"""
+    token = build_guard_geetoken(
+        app,
+        pkg_name,
+        pkg_sign,
+        app_id=app_id,
+        content=content,
+        dev_info=dev_info,
+        outer_info=outer_info,
+        app_version=app_version,
+        build=build,
+        preset=preset,
+        seed=seed,
+        now_ms=now_ms,
+        brightness=brightness,
+        sim_operator=sim_operator,
+        country=country,
+        language=language,
     )
     return encrypt_geetoken(token)

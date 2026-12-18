@@ -16,16 +16,22 @@ from wulu_geetest_bypass.fp import (
 )
 from wulu_geetest_bypass.fp.presets import DEVICE_PRESETS
 from wulu_geetest_bypass.geetoken import (
+    BatteryInfo,
     DeviceInfo,
     GeeToken,
     GidInfo,
+    GuardDeviceInfo,
     GuardRiskInfo,
     RiskInfo,
     build_geetoken,
+    build_guard_device_info,
+    build_guard_geetoken,
     build_guard_risk_info,
     decrypt_geetoken,
     encrypt_geetoken,
+    gen_battery,
     gen_geetoken,
+    gen_guard_geetoken,
 )
 from wulu_geetest_bypass.geetoken.crypto import (
     GEETOKEN_HEADER,
@@ -447,3 +453,180 @@ def test_build_guard_risk_info_deterministic_and_consistent():
     android15 = DevicePreset('Xiaomi', '24129PN74C', '15', 1200, 2670, 0)
     assert build_guard_risk_info(preset=android14, seed='s', now_ms=now_ms).srs == -101
     assert build_guard_risk_info(preset=android15, seed='s', now_ms=now_ms).srs == 0
+
+
+def test_gen_battery_deterministic_and_consistent():
+    default_bat = BatteryInfo()
+    assert default_bat.to_dict() == {
+        'br': 80,
+        'bs': 3,
+        'plu': 0,
+        'hea': 2,
+        'btv': 4150,
+        'btc': 5000,
+    }
+
+    now_ms = 1_797_071_265_052
+    b1 = gen_battery('bat-seed-1', now_ms=now_ms)
+    b2 = gen_battery('bat-seed-1', now_ms=now_ms)
+    b3 = gen_battery('bat-seed-1', now_ms=now_ms + 30_000)
+    assert isinstance(b1, BatteryInfo)
+    assert b1 == b2
+    assert b1.capacity == b3.capacity
+    assert 0 <= b1.level - b3.level <= 1
+    assert gen_battery('bat-seed-1') == gen_battery('bat-seed-1')
+    assert b1.status == 3
+    assert b1.plugged == 0
+    assert b1.health == 2
+    assert 0 <= b1.level <= 100
+    assert 3450 <= b1.voltage <= 4480
+    assert set(b1.to_dict()) == {'br', 'bs', 'plu', 'hea', 'btv', 'btc'}
+
+    low = gen_battery('bat-seed-2', level=20, capacity=5400)
+    high = gen_battery('bat-seed-2', level=90, capacity=5400)
+    assert low.to_dict() == {
+        'br': 20,
+        'bs': 3,
+        'plu': 0,
+        'hea': 2,
+        'btv': low.voltage,
+        'btc': 5400,
+    }
+    assert high.voltage > low.voltage
+
+    xiaomi14 = DEVICE_PRESETS[0]
+    assert gen_battery('bat-seed-2', preset=xiaomi14).capacity == 4610
+    assert isinstance(gen_battery('bat-seed-2', preset=xiaomi14).capacity, int)
+    from random import Random
+
+    expected_cap = pick_device_preset(Random('bat-seed-1')).battery_capacity
+    assert b1.capacity == expected_cap
+
+
+def test_guard_device_info_40_keys():
+    now_ms = 1_797_071_265_052
+    xiaomi14 = DEVICE_PRESETS[0]
+    dev = build_guard_device_info(
+        'Demo App',
+        'com.example.demo',
+        '0123456789abcdef0123456789abcdef01234567',
+        app_version='2.1.0',
+        build='210',
+        preset=xiaomi14,
+        seed='guard-dev-seed',
+        now_ms=now_ms,
+    )
+    assert isinstance(dev, GuardDeviceInfo)
+    d = dev.to_dict()
+    assert list(d.keys()) == [
+        'app',
+        'ven',
+        'ps',
+        'ps2',
+        'prp',
+        'pla',
+        'mod',
+        'osv',
+        'rel',
+        'bui',
+        'br',
+        'bs',
+        'plu',
+        'hea',
+        'btv',
+        'cou',
+        'lang',
+        'w',
+        'h',
+        'bt',
+        'bri',
+        's',
+        'op',
+        'car',
+        'btc',
+        'rad',
+        'mem',
+        'tsz',
+        'asz',
+        'os',
+        'loc',
+        'ism',
+        'ip',
+        'sim',
+        'ssid',
+        'bssid',
+        'rssi',
+        'gpa',
+        'hdt',
+        'aum',
+    ]
+    assert len(d) == 40
+    assert d['app'] == 'Demo+App'
+    assert d['ps2'] == d['ps']
+    assert d['prp'].startswith('/data/app/~~')
+    assert d['prp'].endswith('/base.apk')
+    assert 40 <= d['bri'] <= 60
+    assert d['s'] == xiaomi14.dpr
+    assert d['btc'] == 4610
+    assert isinstance(d['btc'], int)
+    assert d['loc'] == {'st': 0, 'se': '1'}
+    assert d['ssid'] == ''
+    assert d['bssid'] == ''
+    assert d['rssi'] == -1
+    assert d['asz'] <= d['tsz']
+    assert d['tsz'] % 4096 == 0
+    assert d['asz'] % 4096 == 0
+
+    risk = build_guard_risk_info(
+        'com.example.demo',
+        preset=xiaomi14,
+        seed='guard-dev-seed',
+        now_ms=now_ms,
+        brightness=dev.brightness,
+    )
+    token = GeeToken(lib='GGD', lib_ver='2.7.4', dev=dev, test=risk, ts=now_ms)
+    decoded = decrypt_geetoken(encrypt_geetoken(token))
+    assert len(decoded['data']['dev']) == 40
+    assert decoded['data']['dev']['bri'] == decoded['data']['test']['sb']
+
+
+def test_guard_geetoken_roundtrip():
+    now_ms = 1_797_071_265_052
+    xiaomi14 = DEVICE_PRESETS[0]
+    raw = gen_guard_geetoken(
+        'Demo App',
+        'com.example.demo',
+        '0123456789abcdef0123456789abcdef01234567',
+        app_id='custom-app-id',
+        content='biz-payload',
+        outer_info={'scene': 'login', 'retry': 1},
+        preset=xiaomi14,
+        seed='guard-full-seed',
+        now_ms=now_ms,
+    )
+    decoded = decrypt_geetoken(raw)
+    assert decoded['lib'] == 'GGD'
+    assert decoded['libVer'] == '2.7.4'
+    assert decoded['level'] == 10
+    assert decoded['appId'] == 'custom-app-id'
+    assert decoded['sign'] == hashlib.sha256(b'biz-payload').hexdigest()
+    assert decoded['scene'] == 'login'
+    assert decoded['retry'] == 1
+    assert len(decoded['data']['dev']) == 40
+    assert len(decoded['data']['test']) == 46
+    assert len(decoded['data']['gid']) == 16
+    assert decoded['data']['dev']['bri'] == decoded['data']['test']['sb']
+    op = decoded['data']['dev']['op']
+    assert decoded['data']['test']['build']['gon'] == f'{op},{op}'
+
+    no_dev = build_guard_geetoken(
+        'Demo App',
+        'com.example.demo',
+        '0123456789abcdef0123456789abcdef01234567',
+        dev_info=False,
+        seed='guard-full-seed',
+        now_ms=now_ms,
+    ).to_dict()
+    assert 'appId' not in no_dev
+    assert no_dev['sign'] == ''
+    assert 'dev' not in no_dev['data']

@@ -44,6 +44,102 @@ class DeviceInfo:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class BatteryInfo:
+    """GeeGuard `data.dev` 电池状态组 (`br`/`bs`/`plu`/`hea`/`btv`/`btc`)"""
+
+    level: int = 80  # 电量百分比 (br, 0-100)
+    status: int = 3  # 充电状态 (bs, 3=未充电放电中)
+    plugged: int = 0  # 供电方式 (plu, 0=未插电)
+    health: int = 2  # 健康状态 (hea, 2=良好)
+    voltage: int = 4150  # 电池电压 mV (btv)
+    capacity: int | float = 5000  # 电池容量 mAh (btc)
+
+    def to_dict(self) -> dict[str, int | float]:
+        return {
+            'br': self.level,
+            'bs': self.status,
+            'plu': self.plugged,
+            'hea': self.health,
+            'btv': self.voltage,
+            'btc': self.capacity,
+        }
+
+
+@dataclass
+class GuardDeviceInfo(DeviceInfo):
+    """GeeGuard (`GGD`) `data.dev` 完整设备信息 (40 键)"""
+
+    pkg_sign_v2: str = ''  # APK v2 签名块证书 SHA-1 (ps2)
+    pkg_path: str = ''  # APK 安装路径 (prp)
+    battery: BatteryInfo = field(default_factory=BatteryInfo)  # 电池状态组
+    country: str = 'CN'  # 国家码 (cou)
+    language: str = 'zh'  # 语言码 (lang)
+    brightness: int = 50  # 系统屏幕亮度 (bri)
+    scaled_density: float = 3.0  # 字体缩放密度 (s)
+    sim_operator: str = '46000'  # 运营商 MCC+MNC (op)
+    carrier: str = '中国移动'  # 运营商名称 (car)
+    radio: str = 'WIFI'  # 网络连接类型/制式 (rad)
+    mem_total: str = '11842316'  # /proc/meminfo MemTotal kB (mem)
+    total_storage: int = 239_000_000_000  # /storage/emulated/0/ 总字节数 (tsz)
+    avail_storage: int = 120_000_000_000  # /storage/emulated/0 可用字节数 (asz)
+    loc: dict[str, Any] = field(
+        default_factory=lambda: {'st': 0, 'se': '1'}
+    )  # 定位占位 (loc)
+    is_main: int = 1  # 是否主进程 (ism)
+    sim_state: int = 5  # SIM 卡状态 (sim, 5=READY)
+    ssid: str = ''  # Wi-Fi SSID (当前版本硬编码空串)
+    bssid: str = ''  # Wi-Fi BSSID (当前版本硬编码空串)
+    rssi: int = -1  # Wi-Fi RSSI (当前版本硬编码 -1)
+    hdt: str = ''  # 鸿蒙设备类型 (ro.build.ohos.devicetype)
+
+    def to_dict(self) -> dict[str, Any]:
+        base = super().to_dict()
+        bat = self.battery.to_dict()
+        return {
+            'app': base['app'],
+            'ven': base['ven'],
+            'ps': base['ps'],
+            'ps2': self.pkg_sign_v2 or self.pkg_sign,
+            'prp': self.pkg_path,
+            'pla': base['pla'],
+            'mod': base['mod'],
+            'osv': base['osv'],
+            'rel': base['rel'],
+            'bui': base['bui'],
+            'br': bat['br'],
+            'bs': bat['bs'],
+            'plu': bat['plu'],
+            'hea': bat['hea'],
+            'btv': bat['btv'],
+            'cou': self.country,
+            'lang': self.language,
+            'w': base['w'],
+            'h': base['h'],
+            'bt': base['bt'],
+            'bri': self.brightness,
+            's': self.scaled_density,
+            'op': self.sim_operator,
+            'car': self.carrier,
+            'btc': bat['btc'],
+            'rad': self.radio,
+            'mem': self.mem_total,
+            'tsz': self.total_storage,
+            'asz': self.avail_storage,
+            'os': base['os'],
+            'loc': dict(self.loc),
+            'ism': self.is_main,
+            'ip': base['ip'],
+            'sim': self.sim_state,
+            'ssid': self.ssid,
+            'bssid': self.bssid,
+            'rssi': self.rssi,
+            'gpa': base['gpa'],
+            'hdt': self.hdt,
+            'aum': base['aum'],
+        }
+
+
 @dataclass
 class RiskInfo:
     """GeeToken `data.test` 风险检测"""
@@ -247,7 +343,7 @@ class GeeToken:
     gid: GidInfo = field(default_factory=GidInfo)  # 设备指纹
     test: RiskInfo | GuardRiskInfo = field(default_factory=RiskInfo)  # 风险检测
     dev: DeviceInfo | None = None  # 设备信息 (关闭 isDevInfo 时为 None)
-    app_id: str = '54847f3301740c85982a1d3d566bd24e'  # 极验应用 ID
+    app_id: str | None = '54847f3301740c85982a1d3d566bd24e'  # 极验应用 ID
     lib_ver: str = '2.7.1.1'  # 原生库版本号
     sign: str = ''  # 外部传入 content 的 SHA-256 hex
     lib: str = 'GGD_LITE'  # 原生库标识
@@ -265,18 +361,21 @@ class GeeToken:
         data['test'] = self.test.to_dict()
         data['gid'] = self.gid.to_dict()
 
-        root: dict[str, Any] = {
-            'data': data,
-            'appId': self.app_id,
-            'libVer': self.lib_ver,
-            'sign': self.sign,
-            'lib': self.lib,
-            'ct': self.ct,
-            'crt': self.crt,
-            'level': self.level,
-            'ts': self.ts,
-            'et': self.et,
-        }
+        root: dict[str, Any] = {'data': data}
+        if self.app_id is not None:
+            root['appId'] = self.app_id
+        root.update(
+            {
+                'libVer': self.lib_ver,
+                'sign': self.sign,
+                'lib': self.lib,
+                'ct': self.ct,
+                'crt': self.crt,
+                'level': self.level,
+                'ts': self.ts,
+                'et': self.et,
+            }
+        )
         if self.extra_info:
             root.update(self.extra_info)
         return root
