@@ -237,11 +237,8 @@ def build_guard_risk_info(
     if boot_id is not None:
         derived_bid = boot_id
 
-    fit_sec = (
-        install_ts
-        if install_ts is not None
-        else cur_sec - rand.randint(7 * 86_400, 90 * 86_400)
-    )
+    if install_ts is None:
+        install_ts = cur_sec - rand.randint(7 * 86_400, 90 * 86_400)
     op = sim_operator or rand.choice(('46000', '46001', '46011'))
 
     brl = {
@@ -288,9 +285,9 @@ def build_guard_risk_info(
         build=build_props,
         srs=0 if os_major >= 15 else -101,
         boot_id=derived_bid,
-        sat=gen_sat(seed, cur_ms, boot_epoch, boot_time, fit_sec),
-        fit=str(fit_sec),
-        lut=str(fit_sec),
+        sat=gen_sat(seed, cur_ms, boot_epoch, boot_time, install_ts),
+        fit=str(install_ts),
+        lut=str(install_ts),
     )
 
 
