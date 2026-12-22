@@ -48,7 +48,7 @@
 | `svg_icon` | SVG 2×2 图标选择 | `[svg]`    | ✅   |
 | `voice`    | 语音验证         | `[voice]`  | ✅   |
 | `icon`     | 方向类图标点选   | `[icon]`   | ✅   |
-|            | 相似类图标点选   | 无         | ❌   |
+|            | 相似类图标点选   | `[icon]`   | 🧪   |
 | `word`     | 文字点选         | `[word]`   | ✅   |
 | `nine`     | 九宫格           | `[nine]`   | 🧪   |
 | `phrase`   | 短语语序点选     | `[phrase]` | ✅   |
@@ -91,7 +91,7 @@ uv add "wulu-geetest-bypass[slide]"
 # SVG 动图选择
 uv add "wulu-geetest-bypass[svg]"
 
-# icon 图标点选（方向类题目）
+# icon 图标点选（方向类 / 相似类题目）
 uv add "wulu-geetest-bypass[icon]"
 gt-pull download icon  # 预热模型
 
@@ -216,7 +216,8 @@ Geetest.register_solver('icon', solve_icon)
 
 | 类型            | 求解器签名                                                                  |
 | --------------- | --------------------------------------------------------------------------- |
-| `icon` / `word` | `(imgs: bytes, ques: list[bytes]) -> list[tuple[float, float]]`             |
+| `icon`          | `(imgs: bytes, ques: list[bytes][, icon_type: IconType]) -> list[tuple[float, float]]` |
+| `word`          | `(imgs: bytes, ques: list[bytes]) -> list[tuple[float, float]]`             |
 | `phrase`        | `(imgs: bytes) -> list[tuple[float, float]]`                                |
 | `nine`          | `(imgs: bytes, ques: list[bytes], nine_nums: int) -> list[tuple[int, int]]` |
 | `pencil`        | `(imgs: bytes) -> list`                                                     |
@@ -363,7 +364,7 @@ class Seccode:
 
 ## 🙏 致谢
 
-`icon` 求解器使用的 YOLO 模型并非本项目训练。ONNX 模型文件与 `_config.py` 中的方向映射表均来自
+方向类 `icon` 求解器使用的 YOLO 模型并非本项目训练。ONNX 模型文件与 `_config.py` 中的方向映射表均来自
 [gaogzhen/GeekedTest](https://github.com/gaogzhen/GeekedTest)，遵循 MIT License —— 完整许可文本见
 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
