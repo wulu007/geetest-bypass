@@ -30,6 +30,8 @@ from wulu_geetest_bypass.track import (
     track_zip,
 )
 from wulu_geetest_bypass.utils import (
+    call_icon_solver,
+    detect_icon_type,
     format_userresponse,
     gt_callback,
     unwrap_jsonp,
@@ -186,6 +188,10 @@ class Geetest:
             )
             data['question_path'] = question.decode()
         elif data['captcha_type'] in ('icon', 'word', 'nine'):
+            if data['captcha_type'] == 'icon' and 'icon_type' not in data:
+                ques_items = data.get('ques', ())
+                if all(isinstance(p, str) for p in ques_items):
+                    data['icon_type'] = detect_icon_type(ques_items)
             imgs, *ques = await self._load_resources(data['imgs'], *data['ques'])
             data['imgs'], data['ques'] = imgs, ques
         elif data['captcha_type'] in ('phrase', 'space', 'pencil'):
@@ -343,7 +349,18 @@ class Geetest:
                 ans['track'], ans['passtime'] = gen_winlinze_track(
                     cells, pointer_type=pointer_type
                 )
-            case 'icon' | 'word':
+            case 'icon':
+                clicks = call_icon_solver(
+                    solver,
+                    data['imgs'],
+                    data['ques'],
+                    data.get('icon_type', 'direction'),
+                )
+                ans['userresponse'] = format_userresponse(clicks)
+                ans['track'], ans['passtime'] = gen_click_track(
+                    clicks, pointer_type=pointer_type
+                )
+            case 'word':
                 clicks = solver(data['imgs'], data['ques'])
                 ans['userresponse'] = format_userresponse(clicks)
                 ans['track'], ans['passtime'] = gen_click_track(
