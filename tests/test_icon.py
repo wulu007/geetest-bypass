@@ -15,13 +15,14 @@ from wulu_geetest_bypass_icon.solver import _detect, _match_direction
 
 _MODEL_ENV = 'WULU_ICON_MODEL'
 _CID = 'af29b3003fc94f2ba29e865b31ee86ee'
+_SIM_CID = '54088bb07d2df3c46b79f80300b0abbe'
 # Repo-local model, so the test never hits the network.
 _MODEL = Path(__file__).resolve().parents[1] / 'resources' / 'icon_yolo.onnx'
 os.environ.setdefault(_MODEL_ENV, str(_MODEL))
 
 
-async def _load_icon():
-    g = Geetest(captcha_id=_CID, risk_type='icon')
+async def _load_icon(captcha_id: str = _CID):
+    g = Geetest(captcha_id=captcha_id, risk_type='icon')
     data = await g.load()
     return await g._load_resources(data['imgs'], *data['ques'])
 
@@ -196,15 +197,115 @@ def test_icon_similarity_fetcher_and_offline():
     assert all(0.0 <= x <= 1.0 and 0.0 <= y <= 1.0 for x, y in clicks)
 
 
+def _draw_similarity(
+    bg: np.ndarray,
+    boxes: list[list[int]],
+    matched_idx: list[int],
+    sim: np.ndarray | None,
+    ques: list[bytes],
+) -> np.ndarray:
+    canvas = bg[:, :, :3].copy()
+    h, w = canvas.shape[:2]
+    matched_order = {box_i: (q_i, box_i) for q_i, box_i in enumerate(matched_idx)}
+
+    for box_i, (x1, y1, x2, y2) in enumerate(boxes):
+        hit = matched_order.get(box_i)
+        if hit is None:
+            cv2.rectangle(canvas, (x1, y1), (x2, y2), (245, 180, 70), 2)
+            continue
+
+        q_i, _ = hit
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), (0, 220, 0), 2)
+        score = f' {sim[q_i, box_i]:.2f}' if sim is not None else ''
+        cv2.putText(
+            canvas,
+            f'#{q_i + 1}{score}',
+            (x1, max(14, y1 - 6)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (0, 220, 0),
+            2,
+        )
+        cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+        cv2.circle(canvas, (cx, cy), 10, (30, 30, 30), -1)
+        cv2.circle(canvas, (cx, cy), 10, (255, 255, 255), 1)
+        cv2.putText(
+            canvas,
+            str(q_i + 1),
+            (cx - 5, cy + 5),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (255, 255, 255),
+            1,
+        )
+
+    bar = _ques_bar(ques, w, max(24, min(72, h // 4)))
+    return np.vstack([bar, canvas])
+
+
+def _annotate_similarity(
+    imgs: bytes, ques: list[bytes], out: Path
+) -> list[tuple[float, float]]:
+    from wulu_geetest_bypass_icon import detect_similarity_boxes, match_similarity
+    from wulu_geetest_bypass_icon._common import decode_image
+
+    bg = decode_image(imgs)
+    assert bg is not None
+    h, w = bg.shape[:2]
+    boxes = detect_similarity_boxes(bg)
+    if len(boxes) >= len(ques):
+        crops = [bg[y1:y2, x1:x2] for x1, y1, x2, y2 in boxes]
+        matched_idx, sim = match_similarity(ques, crops)
+    else:
+        matched_idx, sim = [], None
+
+    canvas = _draw_similarity(bg, boxes, matched_idx, sim, ques)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(out), canvas)
+
+    clicks = [
+        (
+            min(1.0, max(0.0, (boxes[i][0] + boxes[i][2]) / (2.0 * w))),
+            min(1.0, max(0.0, (boxes[i][1] + boxes[i][3]) / (2.0 * h))),
+        )
+        for i in matched_idx
+    ]
+    print(
+        f'\nicon_similarity(draw): boxes={len(boxes)} '
+        f'matched={matched_idx} clicks={clicks}'
+    )
+    if sim is not None:
+        scores = [
+            f'#{q_i + 1}:{sim[q_i, b_i]:.3f}' for q_i, b_i in enumerate(matched_idx)
+        ]
+        print(f'icon_similarity(draw): scores={" ".join(scores)}')
+    return clicks
+
+
+@pytest.mark.draw
+@pytest.mark.asyncio
+async def test_icon_similarity_draw(out_dir):
+    imgs, *ques = await _load_icon(_SIM_CID)
+    out = out_dir / 'icon_similarity.png'
+    clicks = _annotate_similarity(imgs, ques, out)
+    assert len(clicks) == len(ques)
+    assert all(0.0 <= x <= 1.0 and 0.0 <= y <= 1.0 for x, y in clicks)
+    print(f'icon_similarity(draw): out -> {out}')
+
+
 @pytest.mark.accuracy
 @pytest.mark.asyncio
 async def test_icon_similarity_pass_rate(pass_rate):
     from wulu_geetest_bypass_icon import solve_icon
 
+    def draw_failure(data, case):
+        _annotate_similarity(data['imgs'], data['ques'], case / 'annotated.png')
+
     await pass_rate(
         'icon',
         0.85,
         lambda d: solve_icon(d['imgs'], d['ques'], d.get('icon_type', 'similarity')),
-        captcha_id='54088bb07d2df3c46b79f80300b0abbe',
+        captcha_id=_SIM_CID,
         record_as='icon_similarity',
+        on_fail=draw_failure,
     )
