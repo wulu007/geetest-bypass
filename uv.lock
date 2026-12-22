@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.13'",
@@ -1466,7 +1466,7 @@ wheels = [
 
 [[package]]
 name = "wulu-geetest-bypass"
-version = "0.6.0b2"
+version = "0.6.0b3"
 source = { editable = "." }
 dependencies = [
     { name = "pooch", extra = ["progress"] },
@@ -1561,7 +1561,7 @@ dev = [
 
 [[package]]
 name = "wulu-geetest-bypass-icon"
-version = "0.1.1"
+version = "0.2.0"
 source = { editable = "extensions/wulu-geetest-bypass-icon" }
 dependencies = [
     { name = "numpy" },
