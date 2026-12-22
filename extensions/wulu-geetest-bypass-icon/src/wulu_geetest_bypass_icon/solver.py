@@ -3,11 +3,18 @@ from __future__ import annotations
 import ast
 import functools
 import hashlib
-from typing import TypedDict
+from typing import Literal, TypedDict
 
-import cv2
 import numpy as np
 
+from ._common import (
+    UnsupportedModelError,
+    UnsupportedQuestionError,
+    decode_image,
+    letterbox_blob,
+    letterbox_params,
+    nms_boxes,
+)
 from ._config import (
     CONF_THRES,
     DIR_HASHES,
@@ -16,6 +23,9 @@ from ._config import (
     MAX_DET,
 )
 from .hub import get_model_path
+from .similarity import solve_similarity
+
+IconType = Literal['direction', 'similarity']
 
 
 class Detection(TypedDict):
@@ -24,26 +34,24 @@ class Detection(TypedDict):
     conf: float
 
 
-class UnsupportedQuestionError(NotImplementedError):
-    """Raised when a question icon cannot be answered reliably."""
+def solve_icon(
+    imgs: bytes,
+    ques: list[bytes],
+    icon_type: IconType = 'direction',
+) -> list[tuple[float, float]]:
+    """Locate each question icon inside the background image.
 
-
-class UnsupportedModelError(RuntimeError):
-    """Raised when the ONNX model does not match what the solver expects."""
-
-
-def solve_icon(imgs: bytes, ques: list[bytes]) -> list[tuple[float, float]]:
-    """Locate each direction-type question icon inside the background image.
-
-    Each question's MD5 (``DIR_HASHES``) recovers its arrow direction; the
-    YOLO model locates the background icon facing that direction. A question
-    whose MD5 is not in the table — or a direction that yields no detection —
-    raises ``UnsupportedQuestionError`` rather than guessing.
-
-    Returns one normalized ``(x, y)`` center per question icon (in question
-    order), both components in ``[0, 1]`` relative to the background image.
+    - ``icon_type='direction'`` (default): MD5 arrow lookup (``DIR_HASHES``)
+      paired with the 8-class direction YOLO detector.
+    - ``icon_type='similarity'``: single-class box detector paired with
+      rotation-TTA Siamese embedding matching.
     """
-    bg = _decode(imgs)
+    if icon_type == 'similarity':
+        return solve_similarity(imgs, ques)
+    if icon_type != 'direction':
+        raise UnsupportedQuestionError(f'icon: unsupported icon_type {icon_type!r}')
+
+    bg = decode_image(imgs)
     if bg is None:
         raise ValueError('icon: failed to decode background image')
 
@@ -119,34 +127,6 @@ def _dir_names() -> tuple[str, ...]:
     return names
 
 
-def _get_letterbox_params(
-    img_shape: tuple[int, int],
-    target_shape: tuple[int, int],
-) -> tuple[float, int, int, int, int]:
-    h, w = img_shape
-    in_h, in_w = target_shape
-    r = min(in_w / w, in_h / h)
-    new_w, new_h = round(w * r), round(h * r)
-    pad_w = (in_w - new_w) // 2
-    pad_h = (in_h - new_h) // 2
-    return r, new_w, new_h, pad_w, pad_h
-
-
-def _letterbox_blob(img: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
-    in_h, in_w = shape
-    if img.ndim == 3 and img.shape[2] == 4:
-        alpha = img[:, :, 3:4].astype(np.float32) / 255.0
-        bgr = img[:, :, :3].astype(np.float32)
-        img = (bgr * alpha + 255.0 * (1.0 - alpha)).astype(np.uint8)
-
-    _, new_w, new_h, pad_w, pad_h = _get_letterbox_params(img.shape[:2], shape)
-    resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
-    canvas = np.full((in_h, in_w, 3), 114, np.uint8)
-    canvas[pad_h : pad_h + new_h, pad_w : pad_w + new_w] = resized
-    blob = canvas[..., ::-1].transpose(2, 0, 1).astype(np.float32) / 255.0
-    return np.ascontiguousarray(blob[None])
-
-
 def _detect(bg: np.ndarray, max_det: int = MAX_DET) -> list[Detection]:
     """Detect up to ``max_det`` direction icons in ``bg``.
 
@@ -155,7 +135,7 @@ def _detect(bg: np.ndarray, max_det: int = MAX_DET) -> list[Detection]:
     h, w = bg.shape[:2]
     names = _dir_names()
     boxes, confs, cls_ids = _predict(bg)
-    keep = _nms(boxes, confs)[:max_det]
+    keep = nms_boxes(boxes, confs, IOU_THRES)[:max_det]
     clipped = np.clip(boxes[keep], (0, 0, 0, 0), (w, h, w, h))
 
     return [
@@ -174,7 +154,7 @@ def _predict(bg: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     in_h, in_w = int(inp.shape[2]), int(inp.shape[3])
     nc = len(_dir_names())
 
-    blob = _letterbox_blob(bg, (in_h, in_w))
+    blob = letterbox_blob(bg, (in_h, in_w))
     raw = session.run([session.get_outputs()[0].name], {inp.name: blob})[0]
     # pyrefly: ignore [no-matching-overload]
     preds = np.squeeze(raw, axis=0).T  # (num_preds, 4 + nc)
@@ -188,7 +168,7 @@ def _predict(bg: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
     # cxcywh → xyxy，反向 letterbox 还原到背景图坐标
     h0, w0 = bg.shape[:2]
-    r, _, _, pad_w, pad_h = _get_letterbox_params((h0, w0), (in_h, in_w))
+    r, _, _, pad_w, pad_h = letterbox_params((h0, w0), (in_h, in_w))
     keep = confs >= CONF_THRES
     cx, cy, bw, bh = preds[keep, :4].T
     boxes = np.stack(
@@ -201,34 +181,3 @@ def _predict(bg: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         axis=1,
     )
     return boxes, confs[keep], cls_ids[keep]
-
-
-def _nms(boxes: np.ndarray, confs: np.ndarray) -> np.ndarray:
-    x1, y1, x2, y2 = boxes.T
-    areas = (x2 - x1) * (y2 - y1)
-    order = np.argsort(-confs)
-    keep: list[int] = []
-
-    while order.size:
-        i = int(order[0])
-        keep.append(i)
-
-        rest = order[1:]
-        if rest.size == 0:
-            break
-
-        ix1 = np.maximum(x1[i], x1[rest])
-        iy1 = np.maximum(y1[i], y1[rest])
-        ix2 = np.minimum(x2[i], x2[rest])
-        iy2 = np.minimum(y2[i], y2[rest])
-        inter = np.maximum(0, ix2 - ix1) * np.maximum(0, iy2 - iy1)
-
-        union = areas[i] + areas[rest] - inter
-        iou = inter / (union + 1e-7)
-        order = rest[iou <= IOU_THRES]
-
-    return np.array(keep, dtype=np.int64)
-
-
-def _decode(data: bytes) -> np.ndarray | None:
-    return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
