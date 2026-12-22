@@ -159,6 +159,7 @@ def test_perf_solve_icon(benchmark):
     if not bgs:
         pytest.skip('no local icon sample')
     bg = cv2.imdecode(np.frombuffer(bgs[0].read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+    assert bg is not None
     direction = next(iter(DIR_HASHES.values()))
     h, w = bg.shape[:2]
 
@@ -167,3 +168,43 @@ def test_perf_solve_icon(benchmark):
 
     benchmark.extra_info['type'] = 'icon'
     benchmark(run)
+
+
+def test_icon_similarity_fetcher_and_offline():
+    from wulu_geetest_bypass_icon import solve_icon
+    from wulu_geetest_bypass_icon.hub import (
+        LOCATE_REL_PATH,
+        MODEL_PATH,
+        SIAMESE_REL_PATH,
+        get_fetcher,
+    )
+
+    fetcher = get_fetcher()
+    assert MODEL_PATH in fetcher.registry
+    assert LOCATE_REL_PATH in fetcher.registry
+    assert SIAMESE_REL_PATH in fetcher.registry
+
+    sample_dir = (
+        Path(__file__).resolve().parents[1] / 'resources' / 'icon_live' / 'batch' / '00'
+    )
+    if not sample_dir.is_dir():
+        pytest.skip('no local icon_live sample')
+    bg = (sample_dir / 'bg.jpg').read_bytes()
+    ques = [(sample_dir / f'q{i}.png').read_bytes() for i in range(3)]
+    clicks = solve_icon(bg, ques, icon_type='similarity')
+    assert len(clicks) == 3
+    assert all(0.0 <= x <= 1.0 and 0.0 <= y <= 1.0 for x, y in clicks)
+
+
+@pytest.mark.accuracy
+@pytest.mark.asyncio
+async def test_icon_similarity_pass_rate(pass_rate):
+    from wulu_geetest_bypass_icon import solve_icon
+
+    await pass_rate(
+        'icon',
+        0.85,
+        lambda d: solve_icon(d['imgs'], d['ques'], d.get('icon_type', 'similarity')),
+        captcha_id='54088bb07d2df3c46b79f80300b0abbe',
+        record_as='icon_similarity',
+    )

@@ -26,6 +26,7 @@ def test_tz_is_used_as_given():
 
 
 def test_auto_solve_icon_click():
+    prev = Geetest._solvers.get('icon')
     Geetest._solvers['icon'] = lambda imgs, ques: [(0.75, 0.2), (0.3, 0.5), (0.1, 0.8)]
     try:
         data = {
@@ -39,7 +40,56 @@ def test_auto_solve_icon_click():
         assert 'track' in ans and 'passtime' in ans
         assert ans['passtime'] > 0
     finally:
-        del Geetest._solvers['icon']
+        if prev is None:
+            Geetest._solvers.pop('icon', None)
+        else:
+            Geetest._solvers['icon'] = prev
+
+
+def test_detect_icon_type():
+    from wulu_geetest_bypass.utils import detect_icon_type
+
+    assert (
+        detect_icon_type(
+            ['static_resources/icon_material/20260825/icon_arrows/prompt_pics/abc.png']
+        )
+        == 'direction'
+    )
+    assert (
+        detect_icon_type(['static_resources/icon/20260825/navigation_maps/abc.png'])
+        == 'similarity'
+    )
+    assert detect_icon_type(['other/path.png']) == 'direction'
+
+
+def test_auto_solve_icon_type_routing():
+    seen: list[str] = []
+    prev = Geetest._solvers.get('icon')
+
+    def _solver(imgs, ques, icon_type='direction'):
+        seen.append(icon_type)
+        return [(0.2, 0.3)]
+
+    Geetest._solvers['icon'] = _solver
+    try:
+        # Omitted icon_type defaults to 'direction'
+        # pyrefly: ignore[bad-argument-type]
+        Geetest.auto_solve({'captcha_type': 'icon', 'imgs': b'x', 'ques': [b'a']})
+        # Explicit 'similarity' forwards cleanly
+        sim_payload = {
+            'captcha_type': 'icon',
+            'imgs': b'x',
+            'ques': [b'a'],
+            'icon_type': 'similarity',
+        }
+        # pyrefly: ignore[bad-argument-type]
+        Geetest.auto_solve(sim_payload)
+        assert seen == ['direction', 'similarity']
+    finally:
+        if prev is None:
+            Geetest._solvers.pop('icon', None)
+        else:
+            Geetest._solvers['icon'] = prev
 
 
 @pytest.mark.integration
