@@ -7,7 +7,7 @@ members = ["extensions/*"]
 
 [project]
 name = "wulu-geetest-bypass"
-version = "0.6.0b2"
+version = "0.6.0b3"
 description = "Pure Python Geetest v4 & GeeGuard solver: human-like track simulation, full captcha coverage, device fingerprint & GeeToken generation, no Node.js or browser"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -43,7 +43,7 @@ word = ["wulu-geetest-bypass-word>=0.1.1"]
 svg = ["pillow>=12.2.0", "resvg-py>=0.3.2", "wulu-geetest-bypass[image]"]
 slide = ["wulu-geetest-bypass[image]"]
 image = ["opencv-python-headless>=4.13.0.92"]
-icon = ["wulu-geetest-bypass-icon>=0.1.1"]
+icon = ["wulu-geetest-bypass-icon>=0.2.0"]
 phrase = ["wulu-geetest-bypass-phrase>=0.1.1"]
 
 [project.scripts]

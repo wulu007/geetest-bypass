@@ -1,7 +1,7 @@
 [project]
 name = "wulu-geetest-bypass-icon"
-version = "0.1.1"
-description = "Offline YOLO icon-direction solver for Geetest v4 icon captchas"
+version = "0.2.0"
+description = "Offline ONNX solver for Geetest v4 icon captchas (direction & similarity)"
 readme = "README.md"
 authors = [{ name = "wulu007", email = "dabaobeix@gmail.com" }]
 license = { text = "MIT" }

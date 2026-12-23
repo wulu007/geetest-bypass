@@ -1,113 +1,115 @@
 # wulu-geetest-bypass-icon
 
-Offline **icon**-type solver for Geetest v4 CAPTCHAs. Locates the background
-collage icon that matches each question and returns normalized click
-coordinates.
+Offline **icon**-type solver for Geetest v4 CAPTCHAs, supporting both **direction** (arrow) and **similarity** (general icon matching) challenges. Locates the background collage icon matching each question thumbnail and returns normalized `(x, y)` click coordinates in `[0, 1]`.
 
 ## How it works
 
-The `icon` CAPTCHA shows a collage background built from the same icons that
-appear as questions, which makes it a matching problem rather than a
-recognition one:
+`solve_icon(imgs, ques, icon_type='direction')` routes between two offline ONNX pipelines via the optional `icon_type` argument (default `'direction'`; when called through `wulu-geetest-bypass`, `detect_icon_type()` infers the subtype automatically from `/load` `ques` resource paths):
 
-1. The background collage goes through a YOLO model, which returns one box per
-   direction icon (`u`, `d`, `l`, `r`, `lu`, `ld`, `ru`, `rd`).
-2. Each question thumbnail is MD5-hashed. That digest is the CDN filename of the
-   asset, so it maps straight to a direction via `DIR_HASHES` — no image
-   comparison involved.
-3. The question is answered with the center of the first still-unused detection
-   facing that direction.
+### 1. Direction (`icon_type='direction'`, default)
 
-A question with an unknown MD5, or whose direction has no detection, raises
-`UnsupportedQuestionError` instead of guessing.
+1. The background collage goes through `icon_t1_261010` (YOLOv8n ONNX, `640x640`, 8 direction classes: `u`, `d`, `l`, `r`, `lu`, `ld`, `ru`, `rd`).
+2. Each question thumbnail is MD5-hashed and mapped directly to a direction via `DIR_HASHES`.
+3. Each question is answered with the center of the first unused matching detection.
 
-## Model
+### 2. Similarity (`icon_type='similarity'`, experimental)
 
-The default model is a YOLOv8n ONNX export: input `640x640`, output
-`[1, 12, 8400]`, 8 direction classes. It is not trained here — both the ONNX file
-and the `DIR_HASHES` table come from
-[gaogzhen/GeekedTest](https://github.com/gaogzhen/GeekedTest) under the MIT License.
-See [THIRD_PARTY_NOTICES.md](https://github.com/wulu007/geetest-bypass/blob/main/THIRD_PARTY_NOTICES.md).
+1. **YOLO Detection**: `locate.onnx` (YOLO9-t single-class detector, `320x320`, `xyxy` output `[1, 5, 2100]`) locates candidate icons on the background and applies confidence filtering + NMS (top `5` boxes).
+2. **Siamese Embeddings + Rotation TTA**: Both the question thumbnails (RGBA composited over white) and candidate crops are resized to the model's `img_size` (`64x64`), normalized with its metadata `mean`/`std`, and embedded in one batch through `siamese.onnx` (`convnextv2_atto.fcmae` + MS-GeM BNNeck, 256-dim L2-normalized embeddings). Each prompt is evaluated across `SIM_ANGLES` (default `0°, +45°, -45°`), taking the max cosine similarity per `(prompt, crop)` pair.
+3. **Global Assignment**: Finds the one-to-one assignment maximizing total cosine similarity across all permutations `P(m, n)` (with greedy fallback if `P(m, n) > 20,000`).
+
+An unknown direction MD5, unsupported `icon_type`, or insufficient detections raises `UnsupportedQuestionError` instead of guessing.
+
+## Models
+
+| Mode | Asset | Shape / Details | License / Source |
+| --- | --- | --- | --- |
+| direction | `icon_t1_261010` | YOLOv8n (`[1, 3, 640, 640]` → `[1, 12, 8400]`, 8 directions) | [gaogzhen/GeekedTest](https://github.com/gaogzhen/GeekedTest) (MIT) |
+| similarity | `yolo-icon/20260825/locate.onnx` | YOLO9-t (`[1, 3, 320, 320]` → `[1, 5, 2100]`, `xyxy`) | Trained in-house (`wulu007/gt`) |
+| similarity | `yolo-icon/20260825/siamese.onnx` | ConvNeXtV2-Atto (`[B, 3, 64, 64]` → `[B, 256]`) | Trained in-house (`wulu007/gt`) |
+
+See [THIRD_PARTY_NOTICES.md](https://github.com/wulu007/geetest-bypass/blob/main/THIRD_PARTY_NOTICES.md) for third-party attributions.
 
 ### Lookup order
 
-1. `$WULU_ICON_MODEL`, if it points at an existing file
-2. `<CACHE_DIR>/<FILENAME>`
-3. download `model_url()` into `CACHE_DIR`
+Each asset resolves in this order:
 
-The model also downloads on first use. To prefetch it, run the main package's CLI:
+1. Environment variable override (`$WULU_ICON_MODEL_PATH` / `$WULU_ICON_MODEL`, `$WULU_ICON_LOCATE_PATH`, `$WULU_ICON_SIAMESE_PATH`) if it points to an existing file
+2. Local submodule path `repo/gt/<rel_path>` (for workspace development)
+3. Pooch cache under `$WULU_CACHE_DIR` (defaults to `platformdirs.user_cache_dir('wulu-geetest-bypass', appauthor=False)`), auto-downloaded from `https://huggingface.co/wulu007/gt` on first use with SHA256 verification
+
+Prefetch all three assets via the main package's CLI (`get_fetcher()` registered under `wulu_geetest_bypass.fetcher`):
 
 ```bash
-wulu-geetest download icon
+gt-pull download icon
 ```
 
-If `huggingface.co` is unreachable, point `HF_ENDPOINT` at a mirror — the same
-variable `huggingface_hub` reads, so anything already configured for it works
-here too:
+For mirrors or gated repos, set `HF_ENDPOINT` (e.g. `https://hf-mirror.com`) and optionally `HF_TOKEN`:
 
 ```bash
 export HF_ENDPOINT=https://hf-mirror.com
-wulu-geetest download icon
+gt-pull download icon
 ```
-
-`--endpoint` is shorthand for setting that variable for the one command:
-
-```bash
-wulu-geetest download icon --endpoint https://hf-mirror.com
-```
-
-`download_model(progress=None, *, force=False)` is registered under the
-`wulu_geetest_bypass.downloads` entry point group, which is how that command finds
-it; call it directly to download without the framework.
 
 ### Environment variables
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `WULU_ICON_MODEL` | Path to the ONNX model. Ignored if the file does not exist. | unset → cache, then download |
-| `WULU_ICON_DIRECTIONS` | Comma-separated channel order. Used **only** when the model carries no `names` metadata. | `u,d,l,r,lu,ld,ru,rd` |
-| `WULU_ICON_CONF_THRES` | Confidence threshold. | `0.10` |
-| `WULU_ICON_IOU_THRES` | NMS IoU threshold. | `0.45` |
-| `WULU_ICON_MAX_DET` | Max boxes kept per background. | `4` |
-| `HF_ENDPOINT` | Base URL the model is downloaded from; set it to a mirror when `huggingface.co` is unreachable. Read on each download, so it may be set after import. | `https://huggingface.co` |
+| `WULU_ICON_MODEL_PATH` / `WULU_ICON_MODEL` | Path to direction YOLO model | unset → cache / HF |
+| `WULU_ICON_DIRECTIONS` | Fallback class names when `names` metadata is absent | `u,d,l,r,lu,ld,ru,rd` |
+| `WULU_ICON_CONF_THRES` | Direction confidence threshold | `0.10` |
+| `WULU_ICON_IOU_THRES` | Direction NMS IoU threshold | `0.45` |
+| `WULU_ICON_MAX_DET` | Max boxes kept per background (direction) | `4` |
+| `WULU_ICON_LOCATE_PATH` | Path to similarity `locate.onnx` detector | unset → cache / HF |
+| `WULU_ICON_SIAMESE_PATH` | Path to similarity `siamese.onnx` encoder | unset → cache / HF |
+| `WULU_ICON_SIM_CONF_THRES` | Similarity detector confidence threshold | `0.25` |
+| `WULU_ICON_SIM_IOU_THRES` | Similarity detector NMS IoU threshold | `0.45` |
+| `WULU_ICON_SIM_MAX_DET` | Max candidate boxes kept per background (similarity) | `5` |
+| `WULU_ICON_SIM_ANGLES` | Comma-separated prompt rotation TTA angles (degrees) | `0,45,-45` |
+| `WULU_CACHE_DIR` | Override model cache directory | `user_cache_dir('wulu-geetest-bypass')` |
+| `HF_ENDPOINT` | Base URL for model downloads | `https://huggingface.co` |
+| `HF_TOKEN` | Bearer token for HuggingFace downloads | unset |
 
-### Source constants (`_config.py`)
+### Direction model metadata requirements
 
-For downstream forks that ship their own model:
-
-| Constant | Meaning | Default |
-| --- | --- | --- |
-| `FILENAME` | Model filename; also its name inside the cache dir. | `icon_t1_261010` |
-| `OWNER`, `HF_REPO` | HuggingFace repo holding the model. | `wulu007`, `gt` |
-| `DEFAULT_ENDPOINT` | Host used when `HF_ENDPOINT` is unset. | `https://huggingface.co` |
-| `model_url()` | `{endpoint}/{OWNER}/{HF_REPO}/resolve/main/{FILENAME}`. | — |
-| `CACHE_DIR` | Where the model is cached. | `platformdirs.user_cache_dir('wulu-geetest-bypass', appauthor=False)` |
-| `DIR_HASHES` | Question-icon MD5 → direction. | 8 CDN assets |
-
-### Class order
-
-Read from the model's `names` metadata when present, so a retrained model with a
-different class order works with no configuration. Otherwise
-`WULU_ICON_DIRECTIONS` (or its default) is used.
-
-Either way the result must be a permutation of the eight known directions, or
-the first detection raises `UnsupportedModelError` — as does a model exported
-with `end2end=True` (built-in NMS). The output channel count must equal
-`4 + len(classes)`; anything else raises too.
+`names` is read from `icon_t1_261010` metadata when present (otherwise `WULU_ICON_DIRECTIONS`). It must be a permutation of the eight known directions and not exported with `end2end=True` (built-in NMS), or `UnsupportedModelError` is raised.
 
 ## Usage
 
 ```bash
-uv add wulu-geetest-bypass[icon]
+uv add "wulu-geetest-bypass[icon]"
 ```
 
-The solver registers as an entry point of the `wulu_geetest_bypass.solvers`
-group under the `icon` captcha type, and is discovered automatically by
-`wulu_geetest_bypass`.
+The solver registers as an entry point of `wulu_geetest_bypass.solvers` under `icon`:
 
 ```python
 from wulu_geetest_bypass import Geetest
 
+# Automatically detects direction vs similarity from /load resource paths
 solver = Geetest(captcha_id='your_captcha_id', risk_type='icon')
 seccode = await solver.resolve()
 ```
+
+Direct / standalone usage:
+
+```python
+from wulu_geetest_bypass_icon import (
+    detect_similarity_boxes,
+    match_similarity,
+    solve_icon,
+    solve_similarity,
+)
+
+# Direction (default)
+clicks = solve_icon(imgs_bytes, ques_bytes_list)
+
+# Similarity
+clicks = solve_icon(imgs_bytes, ques_bytes_list, icon_type='similarity')
+```
+
+## Accuracy (Similarity)
+
+Measured 2026-12-22 against live Geetest (`54088bb07d2df3c46b79f80300b0abbe`, 200 challenges, CPU `CPUExecutionProvider`):
+
+- **First-try pass rate**: **97.0%** (`194/200`, 95% CI `93.6% ~ 98.6%`)
+- **Solver latency (P50 / P95)**: `24.1 ms` / `29.0 ms`

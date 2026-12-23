@@ -46,6 +46,7 @@ RiskType = Literal[
     'winlinze',
 ]
 ClientType = Literal['web', 'web_mobile', 'android', 'ios']
+IconType = Literal['direction', 'similarity']
 Lang = Literal[
     'ara',
     'deu',
@@ -119,10 +120,20 @@ class MatchPayload(BasePayload):
     ques: list[list[int]]
 
 
-class ClickPayload(BasePayload):
-    captcha_type: Literal['icon', 'word']
+class WordPayload(BasePayload):
+    captcha_type: Literal['word']
     imgs: bytes
     ques: list[bytes]
+
+
+class IconPayload(BasePayload):
+    captcha_type: Literal['icon']
+    imgs: bytes
+    ques: list[bytes]
+    icon_type: NotRequired[IconType]
+
+
+ClickPayload = IconPayload | WordPayload
 
 
 class NinePayload(BasePayload):
@@ -285,7 +296,12 @@ SvgSolver = Callable[[str, str | bytes], SvgGridPos]
 MatchSolver = Callable[[list[list[int]]], CoordPair | None]
 """match/winlinze: (ques) -> swap pairs"""
 ClickSolver = Callable[[bytes, list[bytes]], ClickPos]
-"""icon/word: (imgs, ques) -> normalized click coords (0~1, relative to image)"""
+"""word: (imgs, ques) -> normalized click coords (0~1, relative to image)"""
+IconSolver = (
+    Callable[[bytes, list[bytes]], ClickPos]
+    | Callable[[bytes, list[bytes], IconType], ClickPos]
+)
+"""icon: (imgs, ques[, icon_type]) -> normalized click coords (0~1, relative to image)"""
 NineSolver = Callable[[bytes, list[bytes], int], GridIndices]
 """nine: (imgs, ques, nine_nums) -> grid indices, 1-based"""
 DrawSolver = Callable[[bytes], ClickPos | TracePoints]

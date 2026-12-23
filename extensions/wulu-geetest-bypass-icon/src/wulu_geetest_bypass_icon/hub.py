@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[4]
 
 # ==================== 2. 模型资产规范声明 ====================
 MODEL_PATH = 'icon_t1_261010'
+LOCATE_REL_PATH = 'yolo-icon/20260825/locate.onnx'
+SIAMESE_REL_PATH = 'yolo-icon/20260825/siamese.onnx'
 
 
 # ==================== 3. 核心加载逻辑 ====================
@@ -29,9 +31,15 @@ def get_fetcher() -> pooch.Pooch:
         path=BASE_CACHE,
         base_url='',
         registry={
-            MODEL_PATH: 'SHA256:eedbfd46480c347a7901cad6d06637d5e4e10336bd8c496c02b3df2a1d9112c8'
+            MODEL_PATH: 'SHA256:eedbfd46480c347a7901cad6d06637d5e4e10336bd8c496c02b3df2a1d9112c8',
+            LOCATE_REL_PATH: 'SHA256:506a890eaef6fc3a0d99f2f2521c9303ef992cc0bb47d8fd06139eb0368e76ee',
+            SIAMESE_REL_PATH: 'SHA256:684e04f60777a83636295b1a08b47e2443d97cda0e46e171ce39e50e5df1875c',
         },
-        urls={MODEL_PATH: f'{endpoint}/wulu007/gt/resolve/main/{MODEL_PATH}'},
+        urls={
+            MODEL_PATH: f'{endpoint}/wulu007/gt/resolve/main/{MODEL_PATH}',
+            LOCATE_REL_PATH: f'{endpoint}/wulu007/gt/resolve/main/{LOCATE_REL_PATH}',
+            SIAMESE_REL_PATH: f'{endpoint}/wulu007/gt/resolve/main/{SIAMESE_REL_PATH}',
+        },
     )
 
 
@@ -54,8 +62,18 @@ def _resolve_asset(rel_path: str, *env_vars: str) -> Path:
 
 
 def get_model_path() -> Path:
-    return _resolve_asset(MODEL_PATH, 'WULU_ICON_MODEL_PATH')
+    return _resolve_asset(MODEL_PATH, 'WULU_ICON_MODEL_PATH', 'WULU_ICON_MODEL')
+
+
+def get_locate_model_path() -> Path:
+    return _resolve_asset(LOCATE_REL_PATH, 'WULU_ICON_LOCATE_PATH')
+
+
+def get_siamese_model_path() -> Path:
+    return _resolve_asset(SIAMESE_REL_PATH, 'WULU_ICON_SIAMESE_PATH')
 
 
 if __name__ == '__main__':
-    print(get_model_path())
+    print(f'DIR:     {get_model_path()}')
+    print(f'LOCATE:  {get_locate_model_path()}')
+    print(f'SIAMESE: {get_siamese_model_path()}')

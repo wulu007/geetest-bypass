@@ -47,7 +47,7 @@
 | `svg_icon` | SVG 2x2 icon selection   | `[svg]`    | ✅      |
 | `voice`    | Voice verification       | `[voice]`  | ✅      |
 | `icon`     | Direction icon click     | `[icon]`   | ✅      |
-|            | Similarity icon click    | none       | ❌      |
+|            | Similarity icon click    | `[icon]`   | 🧪      |
 | `word`     | Word click               | `[word]`   | ✅      |
 | `nine`     | Nine-grid                | `[nine]`   | 🧪      |
 | `phrase`   | Phrase click order       | `[phrase]` | ✅      |
@@ -89,7 +89,7 @@ uv add "wulu-geetest-bypass[slide]"
 # SVG icon & seed selection
 uv add "wulu-geetest-bypass[svg]"
 
-# icon click (direction-type questions)
+# icon click (direction & similarity questions)
 uv add "wulu-geetest-bypass[icon]"
 gt-pull download icon  # prefetch the model
 
@@ -212,7 +212,8 @@ Once registered, `generate_w()` calls it automatically with the corresponding pa
 
 | Type                          | Solver signature                                              |
 | ----------------------------- | ------------------------------------------------------------- |
-| `icon` / `word`               | `(imgs: bytes, ques: list[bytes]) -> list[tuple[float, float]]` |
+| `icon`                        | `(imgs: bytes, ques: list[bytes][, icon_type: IconType]) -> list[tuple[float, float]]` |
+| `word`                        | `(imgs: bytes, ques: list[bytes]) -> list[tuple[float, float]]` |
 | `phrase`                      | `(imgs: bytes) -> list[tuple[float, float]]`                  |
 | `nine`                        | `(imgs: bytes, ques: list[bytes], nine_nums: int) -> list[tuple[int, int]]` |
 | `pencil`                      | `(imgs: bytes) -> list`                                       |
@@ -358,7 +359,7 @@ This project is for learning and research purposes only. Users should comply wit
 
 ## 🙏 Credits
 
-The `icon` solver uses a third-party YOLO model rather than one trained here. Both
+The direction `icon` solver uses a third-party YOLO model rather than one trained here. Both
 the ONNX file and the direction mapping table in `_config.py` come from
 [gaogzhen/GeekedTest](https://github.com/gaogzhen/GeekedTest) under the MIT License —
 see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for the full text.

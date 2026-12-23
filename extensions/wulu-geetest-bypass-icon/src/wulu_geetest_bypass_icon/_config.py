@@ -12,6 +12,19 @@ CONF_THRES = float(os.environ.get('WULU_ICON_CONF_THRES', 0.10))
 IOU_THRES = float(os.environ.get('WULU_ICON_IOU_THRES', 0.45))
 MAX_DET = int(os.environ.get('WULU_ICON_MAX_DET', 4))
 
+# Similarity-type icon detection + Siamese matching defaults.
+SIM_CONF_THRES = float(os.environ.get('WULU_ICON_SIM_CONF_THRES', 0.25))
+SIM_IOU_THRES = float(os.environ.get('WULU_ICON_SIM_IOU_THRES', 0.45))
+SIM_MAX_DET = int(os.environ.get('WULU_ICON_SIM_MAX_DET', 5))
+SIM_ANGLES = tuple(
+    float(a)
+    for a in os.environ.get('WULU_ICON_SIM_ANGLES', '0,45,-45').split(',')
+    if a.strip()
+) or (0.0,)
+SIM_DEFAULT_SIZE = 64
+SIM_DEFAULT_MEAN = (0.485, 0.456, 0.406)
+SIM_DEFAULT_STD = (0.229, 0.224, 0.225)
+
 # Direction-type question icons are fixed CDN assets whose filename equals the
 # MD5 of their bytes. Hashing the question bytes recovers the arrow's direction
 # without any image comparison. Keys: md5 hex; values: direction.
