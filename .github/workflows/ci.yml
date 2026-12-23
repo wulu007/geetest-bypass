@@ -87,9 +87,11 @@ jobs:
           if [[ "$VERSION" =~ [._-]?(a|b|rc|alpha|beta|dev)[0-9]*$ ]]; then
             echo "is_prerelease=true" >> $GITHUB_OUTPUT
             echo "make_latest=false" >> $GITHUB_OUTPUT
+            echo "cliff_args=--latest --strip header" >> $GITHUB_OUTPUT
           else
             echo "is_prerelease=false" >> $GITHUB_OUTPUT
             echo "make_latest=true" >> $GITHUB_OUTPUT
+            echo 'cliff_args=--latest --strip header --ignore-tags "^v.*[._-]?(a|b|rc|alpha|beta|dev)[0-9]*$"' >> $GITHUB_OUTPUT
           fi
 
       - name: Generate Release Notes
@@ -97,7 +99,7 @@ jobs:
         uses: orhun/git-cliff-action@v4
         with:
           config: cliff.toml
-          args: --latest --strip header
+          args: ${{ steps.check_pre.outputs.cliff_args }}
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
