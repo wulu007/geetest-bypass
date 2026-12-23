@@ -155,7 +155,8 @@ class Geetest:
     async def _load_resource(self, path: str) -> bytes:
         try:
             resp = await self.client.get(f'{self.static_url}/{path.lstrip("/")}')
-            return await resp.bytes()
+            # wreq 0.13 returns memoryview; downstream solvers expect bytes.
+            return bytes(await resp.bytes())  # pyrefly: ignore[unnecessary-type-conversion]
         except Exception as e:
             raise RuntimeError(f'load resource failed: {e}') from e
 
