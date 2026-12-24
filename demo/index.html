@@ -782,7 +782,7 @@
           log: '事件日志',
           validate: 'env 采集结果',
           payload: 'gee_token',
-          track: '返回数据',
+          track: '明文载荷（hook 捕获）',
           collectors: '采集器（hook 捕获）',
         },
       }
@@ -796,7 +796,7 @@
         guard: {
           validate: '尚未获取 env',
           payload: '尚未获取 gee_token',
-          track: '尚未获取返回数据',
+          track: '尚未捕获明文载荷',
           collectors: '尚未捕获采集器，先点「获取 gee_token」让 GeeGuard 跑一轮',
         },
       }
@@ -1234,7 +1234,7 @@
         }
 
         renderTab('validate', env)
-        renderTab('track', Object.keys(data).length ? data : null)
+        renderTab('track', ggLastPayload || (Object.keys(data).length ? data : null))
         tabData.payload = token || null
         const pre = $(TAB_PRE.payload)
         if (token) pre.textContent = token
@@ -1411,7 +1411,10 @@
       })
       window.addEventListener('gg-payload', (e) => {
         ggLastPayload = e.detail
-        if (mode === 'guard' && e.detail.env) renderTab('validate', e.detail.env)
+        if (mode === 'guard') {
+          if (e.detail.env) renderTab('validate', e.detail.env)
+          renderTab('track', e.detail)
+        }
       })
       window.addEventListener('gt4-capture', (e) => {
         log('ok', '捕获到 w 明文载荷', JSON.stringify(e.detail))
