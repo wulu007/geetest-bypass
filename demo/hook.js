@@ -36,6 +36,19 @@
     configurable: true,
   })
 
+  Object.defineProperty(Object.prototype, 'toJSON', {
+    value: function () {
+      if (this && this.ct === '3' && this.env && typeof this.env === 'object' && 'du' in this) {
+        var snap = snapshot(this)
+        console.log('[gt4-hook] toJSON ← GeeGuard 明文载荷', Object.keys(snap).join(','), snap)
+        window.dispatchEvent(new CustomEvent('gg-payload', { detail: snap }))
+      }
+      return this
+    },
+    configurable: true,
+    writable: true,
+  })
+
   Object.defineProperty(Object.prototype, 'new_track', {
     set: function (val) {
       if (this === Object.prototype) return
