@@ -172,6 +172,7 @@ class Seccode(TypedDict):
     pass_token: str
     gen_time: str
     captcha_output: str
+    userInfo: NotRequired[str]
 
 
 VerifyResult = Literal['success', 'fail', 'continue', 'forbidden']
@@ -244,7 +245,7 @@ class GeetestOptions(TypedDict, total=False):
     """ Language, default ``"zh"`` """
     tz: TimezoneConfig
     """Timezone payload; see ``TimezoneConfig``. Defaults to ``DEFAULT_TZ``."""
-    user_info: Any
+    user_info: str
     track_enable: bool
     """
     Whether to enable tracking.

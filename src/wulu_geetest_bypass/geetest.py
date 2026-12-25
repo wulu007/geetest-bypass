@@ -96,6 +96,7 @@ class Geetest:
         self.client_type = kwargs.get('client_type', 'web')
         self.lang = kwargs.get('lang', 'zh')
         self.tz = kwargs.get('tz', DEFAULT_TZ)
+        self.user_info: str | None = kwargs.get('user_info')
         self.voice = kwargs.get('voice')
         self.pt = kwargs.get('pt')
         self.seed = kwargs.get('seed', uuid.uuid4().hex)
@@ -149,6 +150,8 @@ class Geetest:
         }
         if self.voice:
             params['switch_to'] = 'voice'
+        if self.user_info:
+            params['user_info'] = self.user_info
 
         return (await self._get_jsonp('/load', params, 'load'))['data']
 
@@ -251,7 +254,10 @@ class Geetest:
             data = await self.load()
             data = (await self.verify(data))['data']
             if data['result'] == 'success':
-                return data['seccode']
+                seccode = data['seccode']
+                if self.user_info:
+                    seccode['userInfo'] = self.user_info
+                return seccode
             if data['result'] == 'forbidden' or attempt == retry:
                 # pyrefly: ignore [bad-argument-type]
                 raise VerifyError(data, attempt)

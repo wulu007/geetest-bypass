@@ -25,6 +25,39 @@ def test_tz_is_used_as_given():
     assert Geetest(captcha_id='x', tz=tz).tz is tz
 
 
+@pytest.mark.asyncio
+async def test_user_info_forwarded_to_load_and_seccode(monkeypatch):
+    seen_queries: list[dict] = []
+
+    async def fake_get_jsonp(path: str, query: dict, what: str) -> dict:
+        seen_queries.append(query)
+        if path == '/load':
+            return {'data': {'lot_number': 'lot-1'}}
+        return {
+            'data': {
+                'result': 'success',
+                'seccode': {
+                    'captcha_id': 'x',
+                    'lot_number': 'lot-1',
+                    'pass_token': 'pt',
+                    'gen_time': '1',
+                    'captcha_output': 'out',
+                },
+            }
+        }
+
+    async def fake_verify(load_data: dict) -> dict:
+        return await fake_get_jsonp('/verify', {}, 'verify')
+
+    g = Geetest(captcha_id='x', user_info='{"uid":42}')
+    monkeypatch.setattr(g, '_get_jsonp', fake_get_jsonp)
+    monkeypatch.setattr(g, 'verify', fake_verify)
+    seccode = await g.resolve()
+
+    assert seen_queries[0]['user_info'] == '{"uid":42}'
+    assert seccode['userInfo'] == '{"uid":42}'
+
+
 def test_auto_solve_icon_click():
     prev = Geetest._solvers.get('icon')
     Geetest._solvers['icon'] = lambda imgs, ques: [(0.75, 0.2), (0.3, 0.5), (0.1, 0.8)]
