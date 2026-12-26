@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from wreq import HeaderMap
 
 from wulu_geetest_bypass import Geetest, Locale
 
@@ -35,6 +36,14 @@ def test_deprecated_tz_falls_back_to_locale():
     with pytest.warns(DeprecationWarning, match='deprecated'):
         g = Geetest(captcha_id='x', tz={'name': 'America/New_York', 'offset': -300})
     assert g.locale.tz_dict == {'name': 'America/New_York', 'offset': -300}
+
+
+def test_client_options_accepts_headermap():
+    g = Geetest(
+        captcha_id='x',
+        client_options={'headers': HeaderMap({'X-Custom': 'yes'})},
+    )
+    assert g.client is not None
 
 
 @pytest.mark.asyncio

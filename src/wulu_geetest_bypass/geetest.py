@@ -5,11 +5,11 @@ import json
 import random
 import uuid
 import warnings
-from collections.abc import Callable, Mapping
-from typing import Any, ClassVar, Unpack
+from collections.abc import Callable
+from typing import TYPE_CHECKING, ClassVar, Unpack
 from urllib.parse import quote
 
-from wreq import Client, Emulation, HeaderMap, Platform
+from wreq import Client, Emulation, Platform
 
 from wulu_geetest_bypass.crypto import gen_td_sign
 from wulu_geetest_bypass.fp import (
@@ -36,10 +36,14 @@ from wulu_geetest_bypass.utils import (
     detect_icon_type,
     format_userresponse,
     gt_callback,
+    merge_headers,
     unwrap_jsonp,
 )
 
 from ._exceptions import ApiError, RateLimitError, VerifyError
+
+if TYPE_CHECKING:
+    from wreq.wreq import ClientConfig
 from ._type import (
     AndroidConfig,
     ClientType,
@@ -124,7 +128,7 @@ class Geetest:
             kwargs.get('client_options', {})
         )
 
-    def _init_client(self, op: Mapping[str, Any]) -> tuple[Emulation, Client]:
+    def _init_client(self, op: ClientConfig) -> tuple[Emulation, Client]:
         emulation = op.get('emulation')
         chrome_ver = None
         if emulation is None:
@@ -135,12 +139,12 @@ class Geetest:
                 chrome_only=self.client_type in ('android', 'web_mobile'),
             )
 
-        headers = HeaderMap(
+        headers = merge_headers(
             {
                 **self.default_headers,
                 'Accept-Language': self.locale.accept_language,
-                **op.get('headers', {}),
-            }
+            },
+            op.get('headers'),
         )
         # Override UA and Sec-Ch-Ua* on Android so they match ce/GeeToken.
         if self.client_type == 'android':
@@ -153,7 +157,9 @@ class Geetest:
             headers['X-Requested-With'] = self.android.pkg_name
             if chrome_ver is not None:
                 headers['Sec-Ch-Ua'] = gen_android_sec_ch_ua(chrome_ver)
-        return emulation, Client(**(op | {'headers': headers, 'emulation': emulation}))  # type: ignore
+        return emulation, Client(
+            **(dict(op) | {'headers': headers, 'emulation': emulation})  # type: ignore
+        )
 
     async def load(self):
         self.challenge = str(uuid.uuid4())

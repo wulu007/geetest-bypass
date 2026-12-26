@@ -9,7 +9,7 @@ from random import Random
 from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import urlsplit
 
-from wreq import Client, Emulation, HeaderMap, Platform
+from wreq import Client, Emulation, Platform
 
 from wulu_geetest_bypass.fp import (
     DevicePreset,
@@ -28,6 +28,7 @@ from .web_token import build_web_gee_token, build_web_payload
 from .._exceptions import ApiError, RateLimitError
 from .._type import AndroidConfig, ClientType, WebConfig
 from ..config import GctConfig
+from ..utils import merge_headers
 
 if TYPE_CHECKING:
     from wreq.wreq import ClientConfig
@@ -153,15 +154,7 @@ class GeeGuard:
                 base_headers['Origin'] = origin
                 base_headers['Referer'] = f'{origin}/'
 
-        headers = HeaderMap(base_headers)
-        extra_headers = op.get('headers')
-
-        if isinstance(extra_headers, HeaderMap):
-            for k, val in extra_headers:
-                headers[bytes(k).decode('latin-1')] = bytes(val).decode('latin-1')
-        elif extra_headers:
-            for k, val in extra_headers.items():
-                headers[k] = val
+        headers = merge_headers(base_headers, op.get('headers'))
 
         return emulation, Client(
             **(dict(op) | {'headers': headers, 'emulation': emulation})  # type: ignore

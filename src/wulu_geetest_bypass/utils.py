@@ -1,8 +1,10 @@
 import inspect
 import json
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
+
+from wreq import HeaderMap
 
 from ._type import IconType
 
@@ -56,3 +58,18 @@ def call_icon_solver(
     ):
         return solver(imgs, ques, icon_type)
     return solver(imgs, ques)
+
+
+def merge_headers(
+    base: Mapping[str, str],
+    extra: HeaderMap | Mapping[str, str] | None = None,
+) -> HeaderMap:
+    """Build a :class:`wreq.HeaderMap` from ``base`` and optional ``extra`` headers."""
+    headers = HeaderMap(dict(base))
+    if isinstance(extra, HeaderMap):
+        for k, val in extra:
+            headers[bytes(k).decode('latin-1')] = bytes(val).decode('latin-1')
+    elif extra:
+        for k, val in extra.items():
+            headers[k] = val
+    return headers
