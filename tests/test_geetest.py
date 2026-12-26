@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from wulu_geetest_bypass import Geetest
+from wulu_geetest_bypass import Geetest, Locale
 
 test_risk = ['ai', 'slide', 'match', 'winlinze', 'svg_seed', 'svg_icon']
 
@@ -16,13 +16,25 @@ async def test_risk_type(risk_type, cid):
     assert result is not None
 
 
-def test_tz_defaults_to_shanghai():
-    assert Geetest(captcha_id='x').tz == {'name': 'Asia/Shanghai', 'offset': 480}
+def test_locale_defaults_to_shanghai():
+    g = Geetest(captcha_id='x')
+    assert g.locale == Locale.ZH_CN
+    assert g.locale.tz_dict == {'name': 'Asia/Shanghai', 'offset': 480}
+    assert g.locale.accept_language == 'zh-CN,zh;q=0.9,en;q=0.8'
 
 
-def test_tz_is_used_as_given():
-    tz = {'name': 'America/New_York', 'offset': -240}
-    assert Geetest(captcha_id='x', tz=tz).tz is tz
+def test_locale_is_used_as_given():
+    loc = Locale('America/New_York', ('en-US', 'en'), offset=-240)
+    g = Geetest(captcha_id='x', locale=loc)
+    assert g.locale is loc
+    assert g.locale.tz_dict == {'name': 'America/New_York', 'offset': -240}
+    assert g.locale.accept_language == 'en-US,en;q=0.9'
+
+
+def test_deprecated_tz_falls_back_to_locale():
+    with pytest.warns(DeprecationWarning, match='deprecated'):
+        g = Geetest(captcha_id='x', tz={'name': 'America/New_York', 'offset': -300})
+    assert g.locale.tz_dict == {'name': 'America/New_York', 'offset': -300}
 
 
 @pytest.mark.asyncio

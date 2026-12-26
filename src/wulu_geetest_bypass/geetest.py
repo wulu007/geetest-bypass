@@ -4,6 +4,7 @@ import asyncio
 import json
 import random
 import uuid
+import warnings
 from collections.abc import Callable, Mapping
 from typing import Any, ClassVar, Unpack
 from urllib.parse import quote
@@ -12,6 +13,7 @@ from wreq import Client, Emulation, HeaderMap, Platform
 
 from wulu_geetest_bypass.crypto import gen_td_sign
 from wulu_geetest_bypass.fp import (
+    Locale,
     gen_android_sec_ch_ua,
     gen_ce,
     gen_geeid,
@@ -39,7 +41,6 @@ from wulu_geetest_bypass.utils import (
 
 from ._exceptions import ApiError, RateLimitError, VerifyError
 from ._type import (
-    DEFAULT_TZ,
     AndroidConfig,
     ClientType,
     GeetestOptions,
@@ -95,7 +96,17 @@ class Geetest:
         self.risk_type = kwargs.get('risk_type', 'ai')
         self.client_type = kwargs.get('client_type', 'web')
         self.lang = kwargs.get('lang', 'zh')
-        self.tz = kwargs.get('tz', DEFAULT_TZ)
+        if 'locale' in kwargs:
+            self.locale = kwargs['locale']
+        elif (tz := kwargs.get('tz')) is not None:
+            warnings.warn(
+                'Geetest(tz=...) is deprecated; pass locale=Locale(...) instead',
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            self.locale = Locale(timezone=tz['name'], offset=tz.get('offset'))
+        else:
+            self.locale = Locale.ZH_CN
         self.user_info: str | None = kwargs.get('user_info')
         self.voice = kwargs.get('voice')
         self.pt = kwargs.get('pt')
@@ -124,7 +135,13 @@ class Geetest:
                 chrome_only=self.client_type in ('android', 'web_mobile'),
             )
 
-        headers = HeaderMap({**self.default_headers, **op.get('headers', {})})
+        headers = HeaderMap(
+            {
+                **self.default_headers,
+                'Accept-Language': self.locale.accept_language,
+                **op.get('headers', {}),
+            }
+        )
         # Override UA and Sec-Ch-Ua* on Android so they match ce/GeeToken.
         if self.client_type == 'android':
             assert self.android is not None
@@ -284,7 +301,7 @@ class Geetest:
             'lot_number': lot_number,
             'nd': Config.nd,
             'tc': (Config.tc_mobile if self.is_mobile else Config.tc),
-            'tz': self.tz,
+            'tz': self.locale.tz_dict,
             'cd': Config.cd,
             'ce': gen_ce(client_type=self.client_type, seed=self.seed),
             **{k: v for k, v in ans.items() if k != 'track'},
