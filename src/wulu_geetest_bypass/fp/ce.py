@@ -3,6 +3,7 @@
 
 from random import Random
 
+from .display import WebDisplay, pick_web_display
 from .presets import DevicePreset, pick_device_preset
 
 _UNIVERSAL_GPUS = (
@@ -24,7 +25,6 @@ WEBGL_RENDERERS = tuple(
 
 _CORES = (12, 16)
 _MEMORY = (8, 16)
-_RESOLUTIONS = ((1920, 1080), (1920, 1200), (2560, 1440), (2560, 1600))
 FP_VERSION = 1
 
 
@@ -49,6 +49,7 @@ def gen_ce(
     client_type: str = 'web',
     seed: Random | str | int | None = None,
     preset: DevicePreset | None = None,
+    display: WebDisplay | None = None,
 ) -> dict:
     """Build a ``ce`` (CloudEnvironment) snapshot payload for desktop or Android."""
     rand = seed if isinstance(seed, Random) else Random(seed)
@@ -67,11 +68,12 @@ def gen_ce(
             's': state,
         }
 
+    resolved_display = display or pick_web_display(seed)
     return {
         'v': version,
         'g1': rand.choice(_CORES),  # navigator.hardwareConcurrency
         'g2': rand.choice(_MEMORY),  # navigator.deviceMemory
-        'g3': rand.choice(_RESOLUTIONS),  # [max, min] of screen width/height
+        'g3': tuple(resolved_display.screen_pair),  # [max, min] of screen width/height
         'g8': 'Win32',  # navigator.platform, consistent with D3D11 renderers above
         'g17': {'v5': _web_webgl_renderer(rand)},  # UNMASKED_RENDERER_WEBGL
         's': state,
