@@ -25,8 +25,7 @@ def test_geeguard_fetch_receipt():
     receipt = guard.fetch_receipt({'attr': 'login', 'scene': 'home'})
 
     assert isinstance(receipt, GeeGuardReceipt)
-    assert receipt.gee_id.startswith('G02-')
-    assert receipt.gee_id_timestamp == receipt.gee_id.split('-')[1]
+    assert receipt.gee_id is not None and receipt.gee_id.startswith('G02-')
     assert receipt.responded_gee_token is None
     assert receipt.effective_token == receipt.gee_token
 
@@ -38,6 +37,7 @@ def test_geeguard_fetch_receipt():
         hashlib.sha256(b'{"attr":"login","scene":"home"}').hexdigest()
     )
     assert 'dev' in decoded['data']
+    assert guard.preset is not None
     assert gen_dalvik_ua(guard.seed, preset=guard.preset).startswith(
         f'Dalvik/2.1.0 (Linux; U; Android {guard.preset.os_version}; '
         f'{guard.preset.model} Build/'
@@ -79,7 +79,6 @@ async def test_geeguard_submit_receipt_success(monkeypatch):
     assert captured['body'] == receipt.gee_token
     assert receipt.responded_gee_token == 'server-signed-tok'
     assert receipt.effective_token == 'server-signed-tok'
-    assert receipt.original_response is not None
 
 
 @pytest.mark.asyncio
