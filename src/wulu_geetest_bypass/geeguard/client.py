@@ -13,6 +13,7 @@ from wreq import Client, Emulation, Platform
 
 from wulu_geetest_bypass.fp import (
     DevicePreset,
+    Locale,
     WebIdentity,
     emulation_for_identity,
     gen_dalvik_ua,
@@ -25,7 +26,7 @@ from wulu_geetest_bypass.geetoken import build_guard_geetoken, encrypt_geetoken
 from .local_id import new_local_id
 from .web_env import build_web_env, gen_web_durations
 from .web_token import build_web_gee_token, build_web_payload
-from .._exceptions import ApiError, RateLimitError
+from .._exceptions import ApiError, ConfigError, RateLimitError
 from .._type import AndroidConfig, ClientType, WebConfig
 from ..config import GctConfig
 from ..utils import merge_headers
@@ -133,7 +134,7 @@ class GeeGuard:
         else:
             assert isinstance(self.config, WebConfig)
             self._web_identity = pick_web_identity(self.seed)
-            self._web_locale = self.config.locale
+            self._web_locale = self.config.locale or Locale.ZH_CN
             self._chrome_version = int(self._web_identity.major)
             if emulation is None:
                 emulation = emulation_for_identity(self._web_identity, Platform.Windows)
@@ -353,6 +354,10 @@ class GeeGuard:
             try:
                 receipt = await self.submit_receipt(content, outer_info=outer_info)
                 return receipt.effective_token
+            except ConfigError:
+                if fallback_on_error:
+                    return self.fetch_receipt(content, outer_info=outer_info).gee_token
+                raise
             except (RateLimitError, ApiError, RuntimeError):
                 if attempt == retry:
                     if fallback_on_error:

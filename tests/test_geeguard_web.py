@@ -9,7 +9,7 @@ from Crypto.PublicKey import RSA
 from Crypto.Util import Padding
 
 from wulu_geetest_bypass import GeeGuard, GeeGuardReceipt, WebConfig
-from wulu_geetest_bypass._exceptions import ApiError
+from wulu_geetest_bypass._exceptions import ApiError, ConfigError
 from wulu_geetest_bypass.crypto import CBC_IV, RSA_KEY, RSA_N_HEX
 from wulu_geetest_bypass.fp import (
     Locale,
@@ -513,6 +513,40 @@ async def test_geeguard_context_managers_close_client(monkeypatch):
         monkeypatch.setattr(async_guard, 'client', SimpleNamespace(close=fake_close))
         assert async_guard.fetch_receipt().local_id is not None
     assert closed == 2
+
+
+@pytest.mark.asyncio
+async def test_geeguard_web_resolve_config_error_fallback(monkeypatch):
+    guard = GeeGuard('web-app-id', seed='cfg-fallback')
+    calls = 0
+
+    async def fake_preload(url, *, query=None):
+        nonlocal calls
+        calls += 1
+
+        async def _text():
+            return json.dumps(
+                {
+                    'status': 'success',
+                    'code': 0,
+                    'data': {
+                        'g_token': 'gtok-new-build',
+                        'static_path': '/v9.9.9/js/',
+                        'js': 'geeGuard.deadbeef.js',
+                    },
+                }
+            )
+
+        return SimpleNamespace(status=200, text=_text)
+
+    monkeypatch.setattr(guard, 'client', SimpleNamespace(get=fake_preload))
+    token = await guard.resolve({'scene': 'login'}, retry=3, fallback_on_error=True)
+    assert token.startswith('R0VF')
+    assert calls == 1
+
+    with pytest.raises(ConfigError):
+        await guard.resolve({'scene': 'login'}, retry=3, fallback_on_error=False)
+    assert calls == 2
 
 
 @pytest.mark.integration
