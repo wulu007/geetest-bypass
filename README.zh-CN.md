@@ -259,6 +259,22 @@ result = await g.resolve()
 
 > **注意**：在 `android` 模式下，`User-Agent`、`Sec-Ch-Ua*` 与 `X-Requested-With` 会根据 `seed` 和 `AndroidConfig` 自动生成并覆盖，以保证请求头与 `ce`、`GeeToken` 一致。
 
+### GeeGuard 风控（`WebConfig` / `AndroidConfig`）
+
+`GeeGuard` 同时支持 Web（`g5/gd.js`）与 Android（`GeeToken`），支持同步/异步上下文管理器自动释放连接：
+
+```python
+from wulu_geetest_bypass import GeeGuard, Locale, WebConfig
+
+async with GeeGuard(
+    'your_app_id',
+    WebConfig(page_url='https://example.com/login', locale=Locale.ZH_CN),
+) as guard:
+    token = await guard.resolve({'scene': 'login'})
+```
+
+Android 端只需将 `WebConfig` 替换为 `AndroidConfig(...)`（支持可选 `preset: DevicePreset | None`）；`submit_receipt()` 返回的 `GeeGuardReceipt` 提供 `effective_token`、`gee_token`、`responded_gee_token`、`gee_id`（Android）与 `local_id`（Web）。
+
 ### 代理与 HTTP 客户端配置
 
 `Geetest` 通过 `client_options` 将参数透传给 `wreq.Client(**client_options)`，因此代理、自定义请求头与客户端仿真只需在构造时传入字典即可：
@@ -284,10 +300,11 @@ g = Geetest(
 | `risk_type`      | `RiskType`           | 风险类型，默认 `'ai'`                                                |
 | `client_type`    | `ClientType`         | 客户端类型，`'web'` / `'web_mobile'` / `'android'` / `'ios'`         |
 | `lang`           | `Lang`               | 语言，`'zho'` / `'eng'` / `'fra'` / `'deu'` 等共 17 种               |
-| `tz`             | `TimezoneConfig`     | 时区配置（默认 `{'name': 'Asia/Shanghai', 'offset': 480}`）          |
+| `locale`         | `Locale`             | 客户端时区与语言偏好（默认 `Locale.ZH_CN`，内置 `EN_US` / `JA_JP` 等） |
+| `tz`             | `TimezoneConfig`     | *已弃用* —— 请改用 `locale`（未传 `locale` 时自动兼容转换）          |
 | `voice`          | `bool`               | 启用无障碍语音验证（需要 `[voice]`）                                 |
 | `seed`           | `str \| int`         | 指纹随机种子，统一驱动设备预设、UA、TLS 仿真、`ce` 与 `GeeToken`     |
-| `android`        | `AndroidConfig`      | 宿主应用信息（`app`、`pkg_name`、`pkg_sign`、`app_version`、`build`）；`client_type='android'` 时必填 |
+| `android`        | `AndroidConfig`      | 宿主应用信息（`app`、`pkg_name`、`pkg_sign`、`app_version`、`build`、可选 `preset`）；`client_type='android'` 时必填 |
 | `client_options` | `wreq.ClientConfig`  | 透传给 `wreq.Client(...)` 的 kwargs 字典（代理、请求头、仿真等）     |
 | `pt`             | `Encryption \| None` | 加密协议模式（`0` / `1` / `2`）；省略时自动选择                      |
 

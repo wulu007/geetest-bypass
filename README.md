@@ -255,6 +255,22 @@ result = await g.resolve()
 
 > **Note**: On Android, `User-Agent`, `Sec-Ch-Ua*`, and `X-Requested-With` are derived from `seed` and `AndroidConfig` so HTTP headers stay consistent with `ce` and `GeeToken`.
 
+### GeeGuard (`WebConfig` / `AndroidConfig`)
+
+`GeeGuard` supports both Web (`g5/gd.js`) and Android (`GeeToken`) risk-control tokens and works as a sync or async context manager:
+
+```python
+from wulu_geetest_bypass import GeeGuard, Locale, WebConfig
+
+async with GeeGuard(
+    'your_app_id',
+    WebConfig(page_url='https://example.com/login', locale=Locale.ZH_CN),
+) as guard:
+    token = await guard.resolve({'scene': 'login'})
+```
+
+For Android, pass `AndroidConfig(...)` (with optional `preset: DevicePreset | None`) instead of `WebConfig`; `submit_receipt()` returns a `GeeGuardReceipt` exposing `effective_token`, `gee_token`, `responded_gee_token`, `gee_id` (Android), and `local_id` (Web).
+
 ### Proxy and HTTP client configuration
 
 `Geetest` forwards HTTP options to `wreq.Client(**client_options)`, so proxies, custom headers, and client emulation are configured once at construction time via `client_options`:
@@ -280,10 +296,11 @@ g = Geetest(
 | `risk_type`      | `RiskType`            | Risk type, default `'ai'`                                              |
 | `client_type`    | `ClientType`          | Client type, `'web'` / `'web_mobile'` / `'android'` / `'ios'`          |
 | `lang`           | `Lang`                | Language, `'zho'` / `'eng'` / `'fra'` / `'deu'` and 13 more            |
-| `tz`             | `TimezoneConfig`      | Timezone (`{'name': 'Asia/Shanghai', 'offset': 480}` by default)       |
+| `locale`         | `Locale`              | Client timezone & languages (`Locale.ZH_CN` by default; `Locale.EN_US`, `Locale.JA_JP`, etc.) |
+| `tz`             | `TimezoneConfig`      | *Deprecated* — use `locale` instead (`{'name': 'Asia/Shanghai', 'offset': 480}` fallback) |
 | `voice`          | `bool`                | Enable accessible voice verification (requires `[voice]`)              |
 | `seed`           | `str \| int`          | Seed for deterministic device preset, UA, emulation, `ce`, `GeeToken`  |
-| `android`        | `AndroidConfig`       | Host app metadata (`app`, `pkg_name`, `pkg_sign`, `app_version`, `build`); required when `client_type='android'` |
+| `android`        | `AndroidConfig`       | Host app metadata (`app`, `pkg_name`, `pkg_sign`, `app_version`, `build`, optional `preset`); required when `client_type='android'` |
 | `client_options` | `wreq.ClientConfig`   | Kwargs dict passed to `wreq.Client(...)` (proxy, headers, emulation)   |
 | `pt`             | `Encryption \| None`  | Encryption mode (`0` / `1` / `2`); auto-selected when omitted          |
 
