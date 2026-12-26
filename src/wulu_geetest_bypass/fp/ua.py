@@ -3,20 +3,14 @@
 
 from random import Random
 
+from .identity import (
+    CHROME_VERSIONS,
+    CHROMIUM_BRANCHES,
+    SEC_CH_UA_ORDERS,
+    WebIdentity,
+    pick_web_identity,
+)
 from .presets import DevicePreset, pick_device_preset
-
-CHROME_VERSIONS: tuple[int, ...] = tuple(range(140, 148))
-
-_CHROMIUM_BRANCHES: dict[int, int] = {
-    140: 7339,
-    141: 7390,
-    142: 7444,
-    143: 7499,
-    144: 7559,
-    145: 7615,
-    146: 7670,
-    147: 7725,
-}
 
 _ANDROID_BUILDS: dict[str, dict[str, tuple[str, ...]]] = {
     'qcom': {
@@ -55,28 +49,20 @@ def _pick_android_build(rand: Random, device: DevicePreset) -> str:
     return rand.choice(builds)
 
 
-_SEC_CH_UA_ORDERS: tuple[tuple[int, int, int], ...] = (
-    (1, 2, 0),
-    (2, 0, 1),
-    (0, 1, 2),  # 158 % 6 == 2 -> [Chromium, GREASE, Brand]
-    (2, 1, 0),  # 147 % 6 == 3 -> [Brand, GREASE, Chromium]
-    (0, 2, 1),
-    (1, 0, 2),
-)
-
-
 def _format_chrome_version(
     rand: Random,
     chrome_version: int | str | None,
     *,
     reduced: bool = True,
 ) -> str:
-    if isinstance(chrome_version, str):
+    if isinstance(chrome_version, str) and '.' in chrome_version:
         return chrome_version
-    major = rand.choice(CHROME_VERSIONS) if chrome_version is None else chrome_version
+    major = (
+        rand.choice(CHROME_VERSIONS) if chrome_version is None else int(chrome_version)
+    )
     if reduced:
         return f'{major}.0.0.0'
-    branch = _CHROMIUM_BRANCHES.get(major, 7339 + (major - 140) * 55)
+    branch = CHROMIUM_BRANCHES.get(major, 7339 + (major - 140) * 55)
     patch = rand.randint(10, 220)
     return f'{major}.0.{branch}.{patch}'
 
@@ -89,22 +75,24 @@ def gen_android_sec_ch_ua(major: int) -> str:
         f'"Not.A/Brand";v="{grease_ver}"',
         f'"Android WebView";v="{major}"',
     )
-    order = _SEC_CH_UA_ORDERS[major % 6]
+    order = SEC_CH_UA_ORDERS[major % 6]
     return ', '.join(items[i] for i in order)
 
 
 def gen_desktop_ua(
     seed: Random | str | int | None = None,
     *,
+    identity: WebIdentity | None = None,
     chrome_version: int | str | None = None,
+    browser_name: str = 'Chrome',
 ) -> str:
-    """Return a Windows desktop Chrome User-Agent string."""
-    rand = seed if isinstance(seed, Random) else Random(seed)
-    ver = _format_chrome_version(rand, chrome_version)
-    return (
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
-        f'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{ver} Safari/537.36'
+    """Return a desktop Chromium (Chrome/Edge) User-Agent string."""
+    resolved = identity or pick_web_identity(
+        seed,
+        chrome_version=chrome_version,
+        browser_name=browser_name,
     )
+    return resolved.ua
 
 
 def gen_android_chrome_ua(
