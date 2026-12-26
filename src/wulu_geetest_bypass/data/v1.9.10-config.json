@@ -12,5 +12,12 @@
     "lib_val": "z1RX",
     "abo_key": "n[23:26]+n[2:5]",
     "abo_val": "n[2:7]"
+  },
+  "v1.9.10-e97d6e": {
+    "biht": "1426265548",
+    "lib_key": "2cHF",
+    "lib_val": "TKcO",
+    "abo_key": "n[26:27]+n[24:25]",
+    "abo_val": "n[22:27]"
   }
 }
