@@ -46,6 +46,54 @@ def test_client_options_accepts_headermap():
     assert g.client is not None
 
 
+def test_explicit_none_locale_defaults_to_shanghai():
+    # pyrefly: ignore [bad-argument-type]
+    g = Geetest(captcha_id='x', locale=None)
+    assert g.locale == Locale.ZH_CN
+
+
+@pytest.mark.asyncio
+async def test_verify_backfills_user_info_on_seccode(monkeypatch):
+    g = Geetest(captcha_id='x', user_info='{"uid":1}')
+    fake_data = {
+        'captcha_id': 'x',
+        'captcha_type': 'ai',
+        'lot_number': 'lot-1',
+        'payload': 'p',
+        'process_token': 'pt',
+        'payload_protocol': 1,
+        'pt': 0,
+        'pow_detail': {
+            'bits': 0,
+            'datetime': '2026-01-01T00:00:00+00:00',
+            'hashfunc': 'md5',
+            'version': '1',
+        },
+        'static_path': '/v4/static/v1.9.10-8b6b4f',
+        'guard': False,
+    }
+
+    async def fake_get_jsonp(path, query, stage):
+        return {
+            'status': 'success',
+            'data': {
+                'result': 'success',
+                'seccode': {
+                    'captcha_id': 'x',
+                    'lot_number': 'lot-1',
+                    'pass_token': 'ok',
+                    'gen_time': '1',
+                    'captcha_output': 'out',
+                },
+            },
+        }
+
+    monkeypatch.setattr(g, '_get_jsonp', fake_get_jsonp)
+    resp = await g.verify(fake_data)  # pyrefly: ignore [bad-argument-type]
+    assert resp['data']['result'] == 'success'
+    assert resp['data']['seccode']['userInfo'] == '{"uid":1}'
+
+
 @pytest.mark.asyncio
 async def test_user_info_forwarded_to_load_and_seccode(monkeypatch):
     seen_queries: list[dict] = []
@@ -53,7 +101,25 @@ async def test_user_info_forwarded_to_load_and_seccode(monkeypatch):
     async def fake_get_jsonp(path: str, query: dict, what: str) -> dict:
         seen_queries.append(query)
         if path == '/load':
-            return {'data': {'lot_number': 'lot-1'}}
+            return {
+                'data': {
+                    'captcha_id': 'x',
+                    'captcha_type': 'ai',
+                    'lot_number': 'lot-1',
+                    'payload': 'p',
+                    'process_token': 'pt',
+                    'payload_protocol': 1,
+                    'pt': 0,
+                    'pow_detail': {
+                        'bits': 0,
+                        'datetime': '2026-01-01T00:00:00+00:00',
+                        'hashfunc': 'md5',
+                        'version': '1',
+                    },
+                    'static_path': '/v4/static/v1.9.10-8b6b4f',
+                    'guard': False,
+                }
+            }
         return {
             'data': {
                 'result': 'success',
@@ -67,12 +133,8 @@ async def test_user_info_forwarded_to_load_and_seccode(monkeypatch):
             }
         }
 
-    async def fake_verify(load_data: dict) -> dict:
-        return await fake_get_jsonp('/verify', {}, 'verify')
-
     g = Geetest(captcha_id='x', user_info='{"uid":42}')
     monkeypatch.setattr(g, '_get_jsonp', fake_get_jsonp)
-    monkeypatch.setattr(g, 'verify', fake_verify)
     seccode = await g.resolve()
 
     assert seen_queries[0]['user_info'] == '{"uid":42}'

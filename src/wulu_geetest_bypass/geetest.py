@@ -100,8 +100,8 @@ class Geetest:
         self.risk_type = kwargs.get('risk_type', 'ai')
         self.client_type = kwargs.get('client_type', 'web')
         self.lang = kwargs.get('lang', 'zh')
-        if 'locale' in kwargs:
-            self.locale = kwargs['locale']
+        if (locale := kwargs.get('locale')) is not None:
+            self.locale = locale
         elif (tz := kwargs.get('tz')) is not None:
             warnings.warn(
                 'Geetest(tz=...) is deprecated; pass locale=Locale(...) instead',
@@ -269,7 +269,10 @@ class Geetest:
                 extra_info=self.android.extra_info,
             )
 
-        return await self._get_jsonp('/verify', query, 'verify')  # type: ignore
+        res: VerifyResponse = await self._get_jsonp('/verify', query, 'verify')  # type: ignore
+        if self.user_info and res['data']['result'] == 'success':
+            res['data']['seccode']['userInfo'] = self.user_info
+        return res
 
     async def resolve(self, retry: int = 3) -> Seccode:
         """``load`` + ``verify``, retrying ``fail``; ``forbidden`` aborts at once."""
@@ -277,10 +280,7 @@ class Geetest:
             data = await self.load()
             data = (await self.verify(data))['data']
             if data['result'] == 'success':
-                seccode = data['seccode']
-                if self.user_info:
-                    seccode['userInfo'] = self.user_info
-                return seccode
+                return data['seccode']
             if data['result'] == 'forbidden' or attempt == retry:
                 # pyrefly: ignore [bad-argument-type]
                 raise VerifyError(data, attempt)
