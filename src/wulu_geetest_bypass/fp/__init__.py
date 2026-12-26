@@ -3,6 +3,7 @@ from .display import DESKTOP_RESOLUTIONS, WebDisplay, pick_web_display
 from .emulation import emulation_for_identity, pick_emulation
 from .geeid import gen_geeid
 from .identity import WebIdentity, pick_web_identity
+from .locale import Locale, resolve_timezone
 from .presets import (
     DevicePreset,
     get_device_presets,
@@ -14,6 +15,7 @@ from .ua import gen_android_sec_ch_ua, gen_dalvik_ua, gen_ua
 __all__ = [
     'DESKTOP_RESOLUTIONS',
     'DevicePreset',
+    'Locale',
     'WebDisplay',
     'WebIdentity',
     'emulation_for_identity',
@@ -28,4 +30,5 @@ __all__ = [
     'pick_web_display',
     'pick_web_identity',
     'register_device_preset',
+    'resolve_timezone',
 ]
