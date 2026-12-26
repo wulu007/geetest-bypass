@@ -15,7 +15,7 @@ dependencies = [
     "pooch[progress]>=1.9.0",
     "pycryptodome>=3.23.0",
     "smcryptopy>=0.2.1",
-    "wreq>=0.12.0",
+    "wreq==0.13.1",
 ]
 license = { text = "MIT" }
 authors = [{ name = "wulu007", email = "dabaobeix@gmail.com" }]
