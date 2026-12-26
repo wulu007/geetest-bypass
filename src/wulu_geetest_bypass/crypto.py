@@ -18,10 +18,19 @@ RSA_KEY = RSA.construct((int(RSA_N_HEX, 16), 0x10001))
 
 SM2_PUBKEY_X = '9a4ea935b2576f37516d9b29cd8d8cc9bffe548ba6853253ba20f4ba44fba8c9'
 SM2_PUBKEY_Y = 'e97a398882769aa0dd1e3e1b5601429287303880ca17bd244ed73bf702a68fc7'
+CBC_IV = b'0' * 16
 
 
 def guid() -> str:
     return os.urandom(8).hex()
+
+
+def encrypt_cbc_rsa(plaintext: bytes, key: str) -> tuple[bytes, bytes]:
+    key_bytes = key.encode()
+    cipher = AES.new(key_bytes, AES.MODE_CBC, CBC_IV).encrypt(
+        Padding.pad(plaintext, AES.block_size, style='pkcs7')
+    )
+    return cipher, PKCS1_v1_5.new(RSA_KEY).encrypt(key_bytes)
 
 
 def encrypt_pt0(plaintext: str) -> str:
@@ -29,17 +38,13 @@ def encrypt_pt0(plaintext: str) -> str:
 
 
 def encrypt_pt1(plaintext: str) -> str:
-    key_bytes = guid().encode()
-    padded = Padding.pad(plaintext.encode(), AES.block_size, style='pkcs7')
-    iv = b'0' * 16
-    cipher = AES.new(key_bytes, AES.MODE_CBC, iv).encrypt(padded)
-    enc_key = PKCS1_v1_5.new(RSA_KEY).encrypt(key_bytes)
+    cipher, enc_key = encrypt_cbc_rsa(plaintext.encode(), guid())
     return cipher.hex() + enc_key.hex()
 
 
 def encrypt_pt2(plaintext: str) -> str:
     key_bytes = guid().encode()
-    cipher = sm4.encrypt_cbc(plaintext.encode(), key_bytes, b'0' * 16)
+    cipher = sm4.encrypt_cbc(plaintext.encode(), key_bytes, CBC_IV)
     pk = SM2_PUBKEY_X + SM2_PUBKEY_Y
     enc_key = sm2.encrypt_c1c2c3(key_bytes, pk).hex()
     return cipher.hex() + enc_key

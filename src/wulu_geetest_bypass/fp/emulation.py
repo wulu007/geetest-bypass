@@ -5,15 +5,20 @@ from random import Random
 
 from wreq import Emulation, Platform, Profile
 
-from .ua import CHROME_VERSIONS
+from .identity import WebIdentity, pick_web_identity
 
-_CHROME_PROFILE_ITEMS: tuple[tuple[Profile, int, str], ...] = tuple(
-    (p, ver, browser)
-    for browser in ('Chrome', 'Edge')
-    for ver in CHROME_VERSIONS
-    if (p := getattr(Profile, f'{browser}{ver}', None)) is not None
-)
-CHROME_PROFILES: tuple[Profile, ...] = tuple(p for p, _, _ in _CHROME_PROFILE_ITEMS)
+
+def emulation_for_identity(
+    identity: WebIdentity,
+    platform: Platform = Platform.Windows,
+) -> Emulation:
+    """Return the ``wreq.Emulation`` profile matching ``identity``."""
+    profile = getattr(Profile, f'{identity.browser_name}{identity.major}', None)
+    if profile is None:
+        raise ValueError(
+            f'Unsupported wreq profile for {identity.browser_name} {identity.major}'
+        )
+    return Emulation(profile, platform)
 
 
 def pick_emulation(
@@ -23,14 +28,11 @@ def pick_emulation(
     chrome_only: bool = False,
 ) -> tuple[Emulation, int]:
     """Pick an emulation profile paired with ``platform`` and return ``(emulation, chrome_major)``."""
-    rand = seed if isinstance(seed, Random) else Random(seed)
-    pool = (
-        tuple(item for item in _CHROME_PROFILE_ITEMS if item[2] == 'Chrome')
-        if chrome_only
-        else _CHROME_PROFILE_ITEMS
+    identity = pick_web_identity(
+        seed,
+        browser_name='Chrome' if chrome_only else None,
     )
-    profile, ver, _ = rand.choice(pool)
-    return Emulation(profile, platform), ver
+    return emulation_for_identity(identity, platform), int(identity.major)
 
 
 def random_emulation(

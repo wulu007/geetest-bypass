@@ -1,5 +1,6 @@
 import json
 import re
+from functools import cache
 from importlib.resources import files
 from typing import ClassVar, NamedTuple
 
@@ -16,6 +17,24 @@ class Patrol(NamedTuple):
     # extractor no longer records it, so an entry may or may not carry it. Entries that
     # were written while it was recorded still win. Retire the field once they age out.
     track_enable: bool = True
+
+
+class GctEntry(NamedTuple):
+    gct_key: str
+    gct_val: str
+
+
+def _load_json_dict(name: str) -> dict[str, dict]:
+    path = files('wulu_geetest_bypass').joinpath('data', name)
+    try:
+        raw = json.loads(path.read_text(encoding='utf-8'))
+    except OSError as e:
+        raise ConfigError(f'{name} is unreadable: {e}') from e
+    except ValueError as e:
+        raise ConfigError(f'{name} is not valid JSON') from e
+    if not isinstance(raw, dict):
+        raise ConfigError(f'{name} is not a JSON object')
+    return raw
 
 
 class Config:
@@ -100,19 +119,58 @@ class Config:
 
     @classmethod
     def _load(cls, name: str) -> None:
-        path = files('wulu_geetest_bypass').joinpath('data', name)
-        try:
-            raw = json.loads(path.read_text(encoding='utf-8'))
-        except OSError as e:
-            raise ConfigError(f'{name} is unreadable: {e}') from e
-        except ValueError as e:
-            raise ConfigError(f'{name} is not valid JSON') from e
-        if not isinstance(raw, dict):
-            raise ConfigError(f'{name} is not a JSON object')
-
+        raw = _load_json_dict(name)
         try:
             # setdefault, so an entry registered by the user survives the file load.
             for ver, entry in raw.items():
                 cls._patrols.setdefault(ver, Patrol(**entry))
         except TypeError as e:
             raise ConfigError(f'{name} has a malformed entry: {e}') from e
+
+
+@cache
+def _load_gct_entries() -> dict[str, GctEntry]:
+    raw = _load_json_dict('geeguard-gct.json')
+    try:
+        return {build: GctEntry(**entry) for build, entry in raw.items()}
+    except TypeError as e:
+        raise ConfigError(f'geeguard-gct.json has a malformed entry: {e}') from e
+
+
+class GctConfig:
+    """GeeGuard Web ``_gct`` self-hash lookup backed by ``data/geeguard-gct.json``."""
+
+    _URL_RE = re.compile(r'/(v?\d+\.\d+\.\d+)/js/geeGuard\.([0-9a-fA-F]+)\.js(?:$|\?)')
+    _overrides: ClassVar[dict[str, GctEntry]] = {}
+
+    @classmethod
+    def _parse_build(cls, build_or_url: str) -> str:
+        text = build_or_url.strip()
+        if m := cls._URL_RE.search(text):
+            return f'{m[1]}-{m[2]}'
+        return text
+
+    @classmethod
+    def register(cls, build_or_url: str, entry: GctEntry) -> None:
+        """Register a GeeGuard ``_gct`` entry for a build or script URL."""
+        cls._overrides[cls._parse_build(build_or_url)] = entry
+
+    @classmethod
+    def default(cls) -> GctEntry:
+        """Return the latest ``_gct`` entry from ``data/geeguard-gct.json``."""
+        if not (entries := _load_gct_entries()):
+            raise ConfigError('geeguard-gct.json has no entries')
+        latest = next(reversed(entries))
+        return cls._overrides.get(latest, entries[latest])
+
+    @classmethod
+    def from_build(cls, build_or_url: str | None = None) -> GctEntry:
+        """Resolve a GeeGuard ``_gct`` entry from ``vX.Y.Z-<hash>`` or script URL."""
+        if build_or_url is None:
+            return cls.default()
+        build = cls._parse_build(build_or_url)
+        if not build:
+            raise ConfigError(f'unsupported GeeGuard build: {build_or_url!r}')
+        if entry := cls._overrides.get(build) or _load_gct_entries().get(build):
+            return entry
+        raise ConfigError(f'no config for {build} in geeguard-gct.json')

@@ -12,6 +12,8 @@ from typing import (
     TypedDict,
 )
 
+from wulu_geetest_bypass.fp.locale import Locale
+
 Point = tuple[int, int]
 """ (a, b)  网格/帧索引等无单位整数坐标"""
 NormPoint = tuple[float, float]
@@ -29,6 +31,9 @@ SvgGridPos = tuple[int, Point]
 
 if TYPE_CHECKING:
     from wreq.wreq import ClientConfig
+
+    from .fp.presets import DevicePreset
+    from .geeguard.web_presets import WebPreset
 
 RiskType = Literal[
     'ai',
@@ -234,6 +239,18 @@ class AndroidConfig:
     build: str
     sdk_version: str = '1.8.13'
     extra_info: dict[str, Any] | None = None
+    preset: DevicePreset | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WebConfig:
+    """Web GeeGuard options; all fields have sensible defaults."""
+
+    page_url: str | None = None
+    locale: Locale = Locale.ZH_CN
+    preset: WebPreset | None = None
+    local_id: str | None = None
+    uid: str | None = None
 
 
 class GeetestOptions(TypedDict, total=False):
@@ -243,8 +260,10 @@ class GeetestOptions(TypedDict, total=False):
     challenge: str
     lang: Lang
     """ Language, default ``"zh"`` """
+    locale: Locale
+    """Client locale (timezone + languages); defaults to ``Locale.ZH_CN``."""
     tz: TimezoneConfig
-    """Timezone payload; see ``TimezoneConfig``. Defaults to ``DEFAULT_TZ``."""
+    """Deprecated: use ``locale`` instead."""
     user_info: str
     track_enable: bool
     """
