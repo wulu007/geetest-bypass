@@ -4,34 +4,10 @@
 from random import Random
 
 from .display import WebDisplay, pick_web_display
+from .hardware import WebHardware, pick_web_hardware
 from .presets import DevicePreset, pick_device_preset
 
-_UNIVERSAL_GPUS = (
-    ('NVIDIA', 'NVIDIA GeForce RTX 4060', '0x00002882'),
-    ('NVIDIA', 'NVIDIA GeForce RTX 4060 Laptop GPU', '0x000028E0'),
-    ('NVIDIA', 'NVIDIA GeForce RTX 3060', '0x00002504'),
-    ('NVIDIA', 'NVIDIA GeForce RTX 3060 Laptop GPU', '0x00002520'),
-    ('Intel', 'Intel(R) Iris(R) Xe Graphics', '0x00009A49'),
-    ('Intel', 'Intel(R) Iris(R) Xe Graphics', '0x0000A7A0'),
-    ('Intel', 'Intel(R) UHD Graphics 770', '0x00004680'),
-    ('AMD', 'AMD Radeon 780M Graphics', '0x00001900'),
-    ('AMD', 'AMD Radeon 680M Graphics', '0x00001681'),
-)
-_SUFFIX = ' Direct3D11 vs_5_0 ps_5_0, D3D11)'
-WEBGL_RENDERERS = tuple(
-    f'ANGLE ({vendor}, {name} ({device_id}){_SUFFIX}'
-    for vendor, name, device_id in _UNIVERSAL_GPUS
-)
-
-_CORES = (12, 16)
-_MEMORY = (8, 16)
 FP_VERSION = 1
-
-
-def _web_webgl_renderer(seed: Random | str | int | None = None) -> str:
-    """Return an ANGLE D3D11 WebGL renderer string."""
-    rand = seed if isinstance(seed, Random) else Random(seed)
-    return rand.choice(WEBGL_RENDERERS)
 
 
 def _android_webgl_renderer(gpu: str) -> str:
@@ -50,6 +26,7 @@ def gen_ce(
     seed: Random | str | int | None = None,
     preset: DevicePreset | None = None,
     display: WebDisplay | None = None,
+    hardware: WebHardware | None = None,
 ) -> dict:
     """Build a ``ce`` (CloudEnvironment) snapshot payload for desktop or Android."""
     rand = seed if isinstance(seed, Random) else Random(seed)
@@ -69,12 +46,13 @@ def gen_ce(
         }
 
     resolved_display = display or pick_web_display(seed)
+    resolved_hardware = hardware or pick_web_hardware(seed)
     return {
         'v': version,
-        'g1': rand.choice(_CORES),  # navigator.hardwareConcurrency
-        'g2': rand.choice(_MEMORY),  # navigator.deviceMemory
+        'g1': resolved_hardware.cores,  # navigator.hardwareConcurrency
+        'g2': resolved_hardware.memory_gb,  # navigator.deviceMemory
         'g3': tuple(resolved_display.screen_pair),  # [max, min] of screen width/height
         'g8': 'Win32',  # navigator.platform, consistent with D3D11 renderers above
-        'g17': {'v5': _web_webgl_renderer(rand)},  # UNMASKED_RENDERER_WEBGL
+        'g17': {'v5': resolved_hardware.webgl_renderer},  # UNMASKED_RENDERER_WEBGL
         's': state,
     }
