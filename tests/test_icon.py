@@ -17,8 +17,16 @@ _MODEL_ENV = 'WULU_ICON_MODEL'
 _CID = 'af29b3003fc94f2ba29e865b31ee86ee'
 _SIM_CID = '54088bb07d2df3c46b79f80300b0abbe'
 # Repo-local model, so the test never hits the network.
-_MODEL = Path(__file__).resolve().parents[1] / 'resources' / 'icon_yolo.onnx'
-os.environ.setdefault(_MODEL_ENV, str(_MODEL))
+_MODEL = (
+    Path(__file__).resolve().parents[1]
+    / 'repo'
+    / 'gt'
+    / 'yolo-icon'
+    / '20260825'
+    / 'direction.onnx'
+)
+if _MODEL.is_file():
+    os.environ.setdefault(_MODEL_ENV, str(_MODEL))
 
 
 async def _load_icon(captcha_id: str = _CID):

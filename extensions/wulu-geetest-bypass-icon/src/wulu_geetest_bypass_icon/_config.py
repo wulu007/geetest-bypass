@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import os
 
-CONF_THRES = float(os.environ.get('WULU_ICON_CONF_THRES', 0.10))
-IOU_THRES = float(os.environ.get('WULU_ICON_IOU_THRES', 0.45))
-MAX_DET = int(os.environ.get('WULU_ICON_MAX_DET', 4))
+CONF_THRES = float(os.environ.get('WULU_ICON_CONF_THRES') or 0.15)
+IOU_THRES = float(os.environ.get('WULU_ICON_IOU_THRES') or 0.45)
+MAX_DET = int(os.environ.get('WULU_ICON_MAX_DET') or 4)
 
 # Similarity-type icon detection + Siamese matching defaults.
-SIM_CONF_THRES = float(os.environ.get('WULU_ICON_SIM_CONF_THRES', 0.25))
-SIM_IOU_THRES = float(os.environ.get('WULU_ICON_SIM_IOU_THRES', 0.45))
-SIM_MAX_DET = int(os.environ.get('WULU_ICON_SIM_MAX_DET', 5))
+SIM_CONF_THRES = float(os.environ.get('WULU_ICON_SIM_CONF_THRES') or 0.25)
+SIM_IOU_THRES = float(os.environ.get('WULU_ICON_SIM_IOU_THRES') or 0.45)
+SIM_MAX_DET = int(os.environ.get('WULU_ICON_SIM_MAX_DET') or 5)
 SIM_ANGLES = tuple(
     float(a)
     for a in os.environ.get('WULU_ICON_SIM_ANGLES', '0,45,-45').split(',')

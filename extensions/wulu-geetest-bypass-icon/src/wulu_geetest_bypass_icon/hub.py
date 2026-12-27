@@ -13,7 +13,7 @@ BASE_CACHE = Path(os.environ.get('WULU_CACHE_DIR', DEFAULT_BASE_CACHE))
 ROOT = Path(__file__).resolve().parents[4]
 
 # ==================== 2. 模型资产规范声明 ====================
-MODEL_PATH = 'icon_t1_261010'
+MODEL_PATH = 'yolo-icon/20260825/direction.onnx'
 LOCATE_REL_PATH = 'yolo-icon/20260825/locate.onnx'
 SIAMESE_REL_PATH = 'yolo-icon/20260825/siamese.onnx'
 
@@ -31,7 +31,7 @@ def get_fetcher() -> pooch.Pooch:
         path=BASE_CACHE,
         base_url='',
         registry={
-            MODEL_PATH: 'SHA256:eedbfd46480c347a7901cad6d06637d5e4e10336bd8c496c02b3df2a1d9112c8',
+            MODEL_PATH: 'SHA256:b536dad9b59a45765c09b45a4cac6160a503d69d895edaf50b32bfb11b974cd2',
             LOCATE_REL_PATH: 'SHA256:506a890eaef6fc3a0d99f2f2521c9303ef992cc0bb47d8fd06139eb0368e76ee',
             SIAMESE_REL_PATH: 'SHA256:684e04f60777a83636295b1a08b47e2443d97cda0e46e171ce39e50e5df1875c',
         },

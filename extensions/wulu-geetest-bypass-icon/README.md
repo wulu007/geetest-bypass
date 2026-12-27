@@ -8,9 +8,9 @@ Offline **icon**-type solver for Geetest v4 CAPTCHAs, supporting both **directio
 
 ### 1. Direction (`icon_type='direction'`, default)
 
-1. The background collage goes through `icon_t1_261010` (YOLOv8n ONNX, `640x640`, 8 direction classes: `u`, `d`, `l`, `r`, `lu`, `ld`, `ru`, `rd`).
+1. The background collage goes through `yolo-icon/20260825/direction.onnx` (YOLO9-t ONNX, `320x320`, `xyxy` output `[1, 12, 2100]`, 8 direction classes: `u`, `d`, `l`, `r`, `lu`, `ld`, `ru`, `rd`).
 2. Each question thumbnail is MD5-hashed and mapped directly to a direction via `DIR_HASHES`.
-3. Each question is answered with the center of the first unused matching detection.
+3. A global one-to-one assignment over `log(probs)` matches the requested directions to distinct detected icons.
 
 ### 2. Similarity (`icon_type='similarity'`, experimental)
 
@@ -24,7 +24,7 @@ An unknown direction MD5, unsupported `icon_type`, or insufficient detections ra
 
 | Mode | Asset | Shape / Details | License / Source |
 | --- | --- | --- | --- |
-| direction | `icon_t1_261010` | YOLOv8n (`[1, 3, 640, 640]` → `[1, 12, 8400]`, 8 directions) | [gaogzhen/GeekedTest](https://github.com/gaogzhen/GeekedTest) (MIT) |
+| direction | `yolo-icon/20260825/direction.onnx` | YOLO9-t (`[1, 3, 320, 320]` → `[1, 12, 2100]`, `xyxy`, 8 directions) | Trained in-house (`wulu007/gt`) |
 | similarity | `yolo-icon/20260825/locate.onnx` | YOLO9-t (`[1, 3, 320, 320]` → `[1, 5, 2100]`, `xyxy`) | Trained in-house (`wulu007/gt`) |
 | similarity | `yolo-icon/20260825/siamese.onnx` | ConvNeXtV2-Atto (`[B, 3, 64, 64]` → `[B, 256]`) | Trained in-house (`wulu007/gt`) |
 
@@ -57,7 +57,7 @@ gt-pull download icon
 | --- | --- | --- |
 | `WULU_ICON_MODEL_PATH` / `WULU_ICON_MODEL` | Path to direction YOLO model | unset → cache / HF |
 | `WULU_ICON_DIRECTIONS` | Fallback class names when `names` metadata is absent | `u,d,l,r,lu,ld,ru,rd` |
-| `WULU_ICON_CONF_THRES` | Direction confidence threshold | `0.10` |
+| `WULU_ICON_CONF_THRES` | Direction confidence threshold | `0.15` |
 | `WULU_ICON_IOU_THRES` | Direction NMS IoU threshold | `0.45` |
 | `WULU_ICON_MAX_DET` | Max boxes kept per background (direction) | `4` |
 | `WULU_ICON_LOCATE_PATH` | Path to similarity `locate.onnx` detector | unset → cache / HF |
@@ -72,7 +72,7 @@ gt-pull download icon
 
 ### Direction model metadata requirements
 
-`names` is read from `icon_t1_261010` metadata when present (otherwise `WULU_ICON_DIRECTIONS`). It must be a permutation of the eight known directions and not exported with `end2end=True` (built-in NMS), or `UnsupportedModelError` is raised.
+`names` is read from the direction model metadata when present (otherwise `WULU_ICON_DIRECTIONS`), and `box_format` / `libreyolo_version` selects `xyxy` vs `cxcywh` decoding. `names` must be a permutation of the eight known directions and not exported with `end2end=True` (built-in NMS), or `UnsupportedModelError` is raised.
 
 ## Usage
 
