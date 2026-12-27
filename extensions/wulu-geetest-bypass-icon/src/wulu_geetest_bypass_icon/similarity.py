@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import ast
 import functools
-import itertools
-import math
 from collections.abc import Sequence
 
 import cv2
@@ -13,12 +11,14 @@ import numpy as np
 import onnxruntime as ort
 
 from ._common import (
-    UnsupportedModelError,
     UnsupportedQuestionError,
+    YoloSession,
+    assign_one_to_one,
+    box_center,
     decode_image,
-    letterbox_blob,
-    letterbox_params,
-    nms_boxes,
+    load_yolo_session,
+    run_yolo,
+    static_dim,
     to_bgr_white,
 )
 from ._config import (
@@ -33,26 +33,9 @@ from ._config import (
 from .hub import get_locate_model_path, get_siamese_model_path
 
 
-def _static_dim(dim: object, fallback: int) -> int:
-    return dim if isinstance(dim, int) and dim > 0 else fallback
-
-
 @functools.lru_cache(maxsize=1)
-def _locate_session() -> tuple[ort.InferenceSession, str, tuple[int, int], str]:
-    session = ort.InferenceSession(
-        str(get_locate_model_path()), providers=['CPUExecutionProvider']
-    )
-    meta = session.get_modelmeta().custom_metadata_map
-    if (meta.get('end2end') or 'False').strip().lower() == 'true':
-        raise UnsupportedModelError('locate model has built-in NMS (end2end=True)')
-
-    inp = session.get_inputs()[0]
-    in_h = _static_dim(inp.shape[2], 320)
-    in_w = _static_dim(inp.shape[3], 320)
-    box_fmt = (meta.get('box_format') or '').strip().lower()
-    if box_fmt not in ('xyxy', 'cxcywh'):
-        box_fmt = 'xyxy'
-    return session, inp.name, (in_h, in_w), box_fmt
+def _locate_session() -> YoloSession:
+    return load_yolo_session(get_locate_model_path(), default_box_fmt='xyxy')
 
 
 @functools.lru_cache(maxsize=1)
@@ -62,7 +45,7 @@ def _siamese_session() -> tuple[ort.InferenceSession, str, int, np.ndarray, np.n
     )
     meta = session.get_modelmeta().custom_metadata_map
     inp = session.get_inputs()[0]
-    img_size = int(meta.get('img_size', _static_dim(inp.shape[2], SIM_DEFAULT_SIZE)))
+    img_size = int(meta.get('img_size', static_dim(inp.shape[2], SIM_DEFAULT_SIZE)))
     mean_vals = ast.literal_eval(meta['mean']) if 'mean' in meta else SIM_DEFAULT_MEAN
     std_vals = ast.literal_eval(meta['std']) if 'std' in meta else SIM_DEFAULT_STD
     mean = np.asarray(mean_vals, dtype=np.float32).reshape(3, 1, 1)
@@ -78,47 +61,14 @@ def detect_similarity_boxes(
     max_det: int = SIM_MAX_DET,
 ) -> list[list[int]]:
     """Detect icon bounding boxes ``[x1, y1, x2, y2]`` in pixel coordinates."""
-    session, inp_name, shape, box_fmt = _locate_session()
-    h, w = bg.shape[:2]
-    blob = letterbox_blob(bg, shape)
-    raw = np.asarray(session.run(None, {inp_name: blob})[0])[0]
-
-    rows = raw.T if raw.shape[0] < raw.shape[1] else raw
-    if rows.shape[1] < 5:
-        raise UnsupportedModelError(
-            f'locate output shape {rows.shape} expected (anchors, 4 + nc)'
-        )
-
-    scores = rows[:, 4:].max(axis=1)
-    mask = scores >= conf
-    rows, scores = rows[mask], scores[mask]
-    if len(rows) == 0:
-        return []
-
-    a, b, c, d = rows[:, :4].T
-    if box_fmt == 'cxcywh':
-        x1, y1, x2, y2 = a - c / 2, b - d / 2, a + c / 2, b + d / 2
-    else:
-        x1, y1, x2, y2 = a, b, c, d
-
-    r, _, _, pad_w, pad_h = letterbox_params((h, w), shape)
-    boxes = np.stack(
-        (
-            np.clip((x1 - pad_w) / r, 0, w),
-            np.clip((y1 - pad_h) / r, 0, h),
-            np.clip((x2 - pad_w) / r, 0, w),
-            np.clip((y2 - pad_h) / r, 0, h),
-        ),
-        axis=1,
+    boxes, _, _, _ = run_yolo(
+        _locate_session(), bg, conf_thres=conf, iou_thres=iou, max_det=max_det
     )
-    keep = nms_boxes(boxes, scores, iou)[:max_det]
-
-    result: list[list[int]] = []
-    for idx in keep:
-        xa, ya, xb, yb = (round(float(v)) for v in boxes[idx])
-        if xb > xa and yb > ya:
-            result.append([xa, ya, xb, yb])
-    return result
+    return [
+        [int(xa), int(ya), int(xb), int(yb)]
+        for xa, ya, xb, yb in boxes
+        if xb > xa and yb > ya
+    ]
 
 
 def _to_rgb_white(src: bytes | np.ndarray) -> np.ndarray:
@@ -164,31 +114,7 @@ def _rotated_prompts(
     return variants
 
 
-def _assign(sim: np.ndarray) -> list[int]:
-    """One-to-one assignment maximizing total cosine similarity."""
-    n, m = sim.shape
-    if n > m:
-        raise UnsupportedQuestionError(
-            f'icon: {n} questions but only {m} background detections'
-        )
-    if math.perm(m, n) <= 20_000:
-        perms = np.array(list(itertools.permutations(range(m), n)))
-        return perms[np.argmax(sim[np.arange(n), perms].sum(axis=1))].tolist()
-
-    # Fallback greedy assignment if candidate pool is unexpectedly large.
-    chosen: list[int] = [-1] * n
-    used_rows: set[int] = set()
-    used_cols: set[int] = set()
-    flat_order = np.argsort(-sim, axis=None)
-    for flat_idx in flat_order:
-        r, c = divmod(int(flat_idx), m)
-        if r not in used_rows and c not in used_cols:
-            chosen[r] = c
-            used_rows.add(r)
-            used_cols.add(c)
-            if len(used_rows) == n:
-                break
-    return chosen
+_assign = assign_one_to_one
 
 
 def match_similarity(
@@ -243,10 +169,4 @@ def solve_similarity(imgs: bytes, ques: list[bytes]) -> list[tuple[float, float]
     crops = [bg[y1:y2, x1:x2] for x1, y1, x2, y2 in boxes]
     matched_idx, _ = match_similarity(ques, crops)
 
-    return [
-        (
-            min(1.0, max(0.0, (boxes[i][0] + boxes[i][2]) / (2.0 * w))),
-            min(1.0, max(0.0, (boxes[i][1] + boxes[i][3]) / (2.0 * h))),
-        )
-        for i in matched_idx
-    ]
+    return [box_center(boxes[i], h, w) for i in matched_idx]
