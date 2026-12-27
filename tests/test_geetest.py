@@ -1,8 +1,9 @@
 import asyncio
 
 import pytest
+from wreq import HeaderMap
 
-from wulu_geetest_bypass import Geetest
+from wulu_geetest_bypass import Geetest, Locale
 
 test_risk = ['ai', 'slide', 'match', 'winlinze', 'svg_seed', 'svg_icon']
 
@@ -16,16 +17,132 @@ async def test_risk_type(risk_type, cid):
     assert result is not None
 
 
-def test_tz_defaults_to_shanghai():
-    assert Geetest(captcha_id='x').tz == {'name': 'Asia/Shanghai', 'offset': 480}
+def test_locale_defaults_to_shanghai():
+    g = Geetest(captcha_id='x')
+    assert g.locale == Locale.ZH_CN
+    assert g.locale.tz_dict == {'name': 'Asia/Shanghai', 'offset': 480}
+    assert g.locale.accept_language == 'zh-CN,zh;q=0.9,en;q=0.8'
 
 
-def test_tz_is_used_as_given():
-    tz = {'name': 'America/New_York', 'offset': -240}
-    assert Geetest(captcha_id='x', tz=tz).tz is tz
+def test_locale_is_used_as_given():
+    loc = Locale('America/New_York', ('en-US', 'en'), offset=-240)
+    g = Geetest(captcha_id='x', locale=loc)
+    assert g.locale is loc
+    assert g.locale.tz_dict == {'name': 'America/New_York', 'offset': -240}
+    assert g.locale.accept_language == 'en-US,en;q=0.9'
+
+
+def test_deprecated_tz_falls_back_to_locale():
+    with pytest.warns(DeprecationWarning, match='deprecated'):
+        g = Geetest(captcha_id='x', tz={'name': 'America/New_York', 'offset': -300})
+    assert g.locale.tz_dict == {'name': 'America/New_York', 'offset': -300}
+
+
+def test_client_options_accepts_headermap():
+    g = Geetest(
+        captcha_id='x',
+        client_options={'headers': HeaderMap({'X-Custom': 'yes'})},
+    )
+    assert g.client is not None
+
+
+def test_explicit_none_locale_defaults_to_shanghai():
+    # pyrefly: ignore [bad-argument-type]
+    g = Geetest(captcha_id='x', locale=None)
+    assert g.locale == Locale.ZH_CN
+
+
+@pytest.mark.asyncio
+async def test_verify_backfills_user_info_on_seccode(monkeypatch):
+    g = Geetest(captcha_id='x', user_info='{"uid":1}')
+    fake_data = {
+        'captcha_id': 'x',
+        'captcha_type': 'ai',
+        'lot_number': 'lot-1',
+        'payload': 'p',
+        'process_token': 'pt',
+        'payload_protocol': 1,
+        'pt': 0,
+        'pow_detail': {
+            'bits': 0,
+            'datetime': '2026-01-01T00:00:00+00:00',
+            'hashfunc': 'md5',
+            'version': '1',
+        },
+        'static_path': '/v4/static/v1.9.10-8b6b4f',
+        'guard': False,
+    }
+
+    async def fake_get_jsonp(path, query, stage):
+        return {
+            'status': 'success',
+            'data': {
+                'result': 'success',
+                'seccode': {
+                    'captcha_id': 'x',
+                    'lot_number': 'lot-1',
+                    'pass_token': 'ok',
+                    'gen_time': '1',
+                    'captcha_output': 'out',
+                },
+            },
+        }
+
+    monkeypatch.setattr(g, '_get_jsonp', fake_get_jsonp)
+    resp = await g.verify(fake_data)  # pyrefly: ignore [bad-argument-type]
+    assert resp['data']['result'] == 'success'
+    assert resp['data']['seccode']['userInfo'] == '{"uid":1}'
+
+
+@pytest.mark.asyncio
+async def test_user_info_forwarded_to_load_and_seccode(monkeypatch):
+    seen_queries: list[dict] = []
+
+    async def fake_get_jsonp(path: str, query: dict, what: str) -> dict:
+        seen_queries.append(query)
+        if path == '/load':
+            return {
+                'data': {
+                    'captcha_id': 'x',
+                    'captcha_type': 'ai',
+                    'lot_number': 'lot-1',
+                    'payload': 'p',
+                    'process_token': 'pt',
+                    'payload_protocol': 1,
+                    'pt': 0,
+                    'pow_detail': {
+                        'bits': 0,
+                        'datetime': '2026-01-01T00:00:00+00:00',
+                        'hashfunc': 'md5',
+                        'version': '1',
+                    },
+                    'static_path': '/v4/static/v1.9.10-8b6b4f',
+                    'guard': False,
+                }
+            }
+        return {
+            'data': {
+                'result': 'success',
+                'seccode': {
+                    'captcha_id': 'x',
+                    'lot_number': 'lot-1',
+                    'pass_token': 'pt',
+                    'gen_time': '1',
+                    'captcha_output': 'out',
+                },
+            }
+        }
+
+    g = Geetest(captcha_id='x', user_info='{"uid":42}')
+    monkeypatch.setattr(g, '_get_jsonp', fake_get_jsonp)
+    seccode = await g.resolve()
+
+    assert seen_queries[0]['user_info'] == '{"uid":42}'
+    assert seccode['userInfo'] == '{"uid":42}'
 
 
 def test_auto_solve_icon_click():
+    prev = Geetest._solvers.get('icon')
     Geetest._solvers['icon'] = lambda imgs, ques: [(0.75, 0.2), (0.3, 0.5), (0.1, 0.8)]
     try:
         data = {
@@ -39,7 +156,56 @@ def test_auto_solve_icon_click():
         assert 'track' in ans and 'passtime' in ans
         assert ans['passtime'] > 0
     finally:
-        del Geetest._solvers['icon']
+        if prev is None:
+            Geetest._solvers.pop('icon', None)
+        else:
+            Geetest._solvers['icon'] = prev
+
+
+def test_detect_icon_type():
+    from wulu_geetest_bypass.utils import detect_icon_type
+
+    assert (
+        detect_icon_type(
+            ['static_resources/icon_material/20260825/icon_arrows/prompt_pics/abc.png']
+        )
+        == 'direction'
+    )
+    assert (
+        detect_icon_type(['static_resources/icon/20260825/navigation_maps/abc.png'])
+        == 'similarity'
+    )
+    assert detect_icon_type(['other/path.png']) == 'direction'
+
+
+def test_auto_solve_icon_type_routing():
+    seen: list[str] = []
+    prev = Geetest._solvers.get('icon')
+
+    def _solver(imgs, ques, icon_type='direction'):
+        seen.append(icon_type)
+        return [(0.2, 0.3)]
+
+    Geetest._solvers['icon'] = _solver
+    try:
+        # Omitted icon_type defaults to 'direction'
+        # pyrefly: ignore[bad-argument-type]
+        Geetest.auto_solve({'captcha_type': 'icon', 'imgs': b'x', 'ques': [b'a']})
+        # Explicit 'similarity' forwards cleanly
+        sim_payload = {
+            'captcha_type': 'icon',
+            'imgs': b'x',
+            'ques': [b'a'],
+            'icon_type': 'similarity',
+        }
+        # pyrefly: ignore[bad-argument-type]
+        Geetest.auto_solve(sim_payload)
+        assert seen == ['direction', 'similarity']
+    finally:
+        if prev is None:
+            Geetest._solvers.pop('icon', None)
+        else:
+            Geetest._solvers['icon'] = prev
 
 
 @pytest.mark.integration

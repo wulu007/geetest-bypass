@@ -7,15 +7,15 @@ members = ["extensions/*"]
 
 [project]
 name = "wulu-geetest-bypass"
-version = "0.5.5"
-description = "Pure Python Geetest v4 solver: human-like track simulation, full captcha coverage, production-grade reliability, no Node.js or browser"
+version = "0.6.0"
+description = "Pure Python Geetest v4 & GeeGuard solver: human-like track simulation, full captcha coverage, device fingerprint & GeeToken generation, no Node.js or browser"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "pooch[progress]>=1.9.0",
     "pycryptodome>=3.23.0",
     "smcryptopy>=0.2.1",
-    "wreq>=0.12.0",
+    "wreq==0.13.1",
 ]
 license = { text = "MIT" }
 authors = [{ name = "wulu007", email = "dabaobeix@gmail.com" }]
@@ -43,7 +43,7 @@ word = ["wulu-geetest-bypass-word>=0.1.1"]
 svg = ["pillow>=12.2.0", "resvg-py>=0.3.2", "wulu-geetest-bypass[image]"]
 slide = ["wulu-geetest-bypass[image]"]
 image = ["opencv-python-headless>=4.13.0.92"]
-icon = ["wulu-geetest-bypass-icon>=0.1.1"]
+icon = ["wulu-geetest-bypass-icon>=0.2.1"]
 phrase = ["wulu-geetest-bypass-phrase>=0.1.1"]
 
 [project.scripts]
@@ -109,7 +109,7 @@ dev = [
     "pytest>=9.1.0",
     "pytest-asyncio>=1.4.0",
     "wulu-geetest-bypass[all]",
-    "pyrefly==1.4.0",
+    "pyrefly==1.5.0",
     "ruff==0.16.4",
     "pytest-benchmark>=5.3.0",
     "types-tqdm>=4.70.0.20260906",

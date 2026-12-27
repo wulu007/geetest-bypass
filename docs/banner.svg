@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 156" width="740" height="156">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 124" width="640" height="124">
   <style>
     .shard {
       animation: crack-shift 5.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
@@ -27,69 +27,67 @@
       24%, 100% { opacity: 0; transform: scale(1.6); }
     }
 
-    /* 默认浅色主题配色（透明背景直接融入 GitHub 页面） */
+    .track-line {
+      stroke: #3B82F6;
+      stroke-opacity: 0.16;
+      stroke-width: 1.8;
+      stroke-dasharray: 4 4;
+      fill: none;
+    }
+    .track-node { fill: #3B82F6; fill-opacity: 0.24; }
+    .track-ring { fill: none; stroke: #3B82F6; stroke-opacity: 0.20; stroke-width: 1.4; }
     .title-text {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       font-weight: 800;
-      font-size: 36px;
-      letter-spacing: -0.5px;
+      font-size: 34px;
+      letter-spacing: -0.6px;
       fill: #1F2328;
     }
-    .title-accent {
-      fill: url(#accent-light);
-    }
+    .title-accent { fill: url(#accent-light); }
     .subtitle-text {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-weight: 400;
-      font-size: 15.5px;
+      font-weight: 450;
+      font-size: 14.5px;
       fill: #59636E;
     }
-    .pill-bg {
-      fill: #EFF6FF;
-      stroke: #BFDBFE;
-      stroke-width: 1;
-    }
-    .pill-text {
+    .divider { stroke: #E5E7EB; stroke-width: 1; }
+    .meta-text {
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-weight: 600;
-      font-size: 12px;
-      fill: #1D4ED8;
+      font-size: 12.5px;
+      fill: #2563EB;
     }
-    .glow-circle {
-      opacity: 0.22;
-    }
+    .meta-dot { fill: #93C5FD; }
+    .glow-circle { opacity: 0.22; }
 
-    /* 深色主题自动适配 */
     @media (prefers-color-scheme: dark) {
+      .track-line { stroke: #60A5FA; stroke-opacity: 0.20; }
+      .track-node { fill: #60A5FA; fill-opacity: 0.28; }
+      .track-ring { stroke: #60A5FA; stroke-opacity: 0.24; }
       .title-text { fill: #F0F6FC; }
       .title-accent { fill: url(#accent-dark); }
       .subtitle-text { fill: #8B949E; }
-      .pill-bg {
-        fill: rgba(52, 126, 255, 0.16);
-        stroke: rgba(96, 165, 250, 0.38);
-      }
-      .pill-text { fill: #93C5FD; }
-      .glow-circle { opacity: 0.38; }
+      .divider { stroke: #30363D; }
+      .meta-text { fill: #79C0FF; }
+      .meta-dot { fill: #3B82F6; }
+      .glow-circle { opacity: 0.36; }
     }
   </style>
-
   <defs>
     <radialGradient id="icon-glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#347EFF" stop-opacity="0.8" />
+      <stop offset="0%" stop-color="#347EFF" stop-opacity="0.85" />
       <stop offset="100%" stop-color="#347EFF" stop-opacity="0" />
     </radialGradient>
-
     <linearGradient id="accent-light" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="#2563EB" />
       <stop offset="100%" stop-color="#0EA5E9" />
     </linearGradient>
-
     <linearGradient id="accent-dark" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="#60A5FA" />
       <stop offset="100%" stop-color="#38BDF8" />
     </linearGradient>
 
-    <filter id="icon-shadow" x="-10%" y="-10%" width="125%" height="125%">
+<filter id="icon-shadow" x="-10%" y="-10%" width="125%" height="125%">
       <feDropShadow dx="0" dy="3" stdDeviation="3.5" flood-color="#001a4d" flood-opacity="0.22" />
     </filter>
 
@@ -204,13 +202,16 @@
     <clipPath id="c95"><polygon points="270.2,41.3 305.0,67.6 387.8,22.6" /></clipPath>
     <clipPath id="c96"><polygon points="270.2,41.3 387.8,22.6 362.3,-50.9" /></clipPath>
     <clipPath id="c97"><polygon points="305.0,67.6 321.8,134.3 461.2,142.8 387.8,22.6" /></clipPath>
-  </defs>
+    </defs>
 
-  <!-- 左侧图标柔和蓝光光晕 -->
-  <circle class="glow-circle" cx="84" cy="78" r="76" fill="url(#icon-glow)" />
+  <path d="M 465 116 C 502 90, 526 106, 558 66 C 580 40, 598 26, 618 16" class="track-line" />
+  <circle cx="498" cy="98" r="2.8" class="track-node" />
+  <circle cx="558" cy="66" r="3.2" class="track-node" />
+  <circle cx="618" cy="16" r="3.8" class="track-node" />
+  <circle cx="618" cy="16" r="7.5" class="track-ring" />
 
-  <!-- 左侧碎裂动画图标 (112x112) -->
-  <g transform="translate(28, 22) scale(0.35)">
+  <circle class="glow-circle" cx="76" cy="62" r="58" fill="url(#icon-glow)" />
+  <g transform="translate(24, 10) scale(0.325)">
     <g clip-path="url(#rounded-bounds)">
       <rect x="0" y="0" width="320" height="320" fill="#1B4BB5" />
       <g class="shard" style="transform-origin:189.1px 151.4px;--tx:3.58px;--ty:0.71px;--rot:0.08deg;animation-delay:0.000s">
@@ -1109,24 +1110,14 @@
     </g>
   </g>
 
-  <!-- 右侧标题与标签（透明背景，自适应明暗主题） -->
-  <g transform="translate(172, 0)">
-    <text x="0" y="60" class="title-text">
+  <g transform="translate(158, 0)">
+    <text x="0" y="42" text-anchor="start" class="title-text">
       wulu-geetest-<tspan class="title-accent">bypass</tspan>
     </text>
-    <text x="2" y="92" class="subtitle-text">
+    <text x="0" y="68" text-anchor="start" class="subtitle-text">
       Pure Python · Geetest Behavioral CAPTCHA v4 Solver
     </text>
-
-    <g transform="translate(0, 110)">
-      <rect x="0" y="0" width="112" height="26" rx="13" class="pill-bg" />
-      <text x="56" y="17" text-anchor="middle" class="pill-text">Zero Node.js</text>
-
-      <rect x="124" y="0" width="124" height="26" rx="13" class="pill-bg" />
-      <text x="186" y="17" text-anchor="middle" class="pill-text">10+ Risk Types</text>
-
-      <rect x="260" y="0" width="146" height="26" rx="13" class="pill-bg" />
-      <text x="333" y="17" text-anchor="middle" class="pill-text">Human-like Tracks</text>
-    </g>
+    <line x1="0" y1="83" x2="430" y2="83" class="divider" />
+    <text x="0" y="105" text-anchor="start" class="meta-text">Zero Node.js<tspan class="meta-dot">&#160;•&#160;</tspan>10+ Risk Types<tspan class="meta-dot">&#160;•&#160;</tspan>Human-like Tracks<tspan class="meta-dot">&#160;•&#160;</tspan>Web &amp; Android</text>
   </g>
 </svg>

@@ -2,17 +2,20 @@ import pytest
 
 import wulu_geetest_bypass.config as config_mod
 from wulu_geetest_bypass._exceptions import ConfigError
-from wulu_geetest_bypass.config import Config, Patrol
+from wulu_geetest_bypass.config import Config, GctConfig, GctEntry, Patrol
 
 CUSTOM = Patrol('1', 'AAAA', 'bbbb', '(n[0:1])', 'n[0:1]', False)
+CUSTOM_GCT = GctEntry('abcd', '9999999999')
 
 
 @pytest.fixture(autouse=True)
 def _fresh_registry():
-    """``_patrols`` is class state and would otherwise leak between tests."""
+    """Class-level registries would otherwise leak between tests."""
     Config._patrols.clear()
+    GctConfig._overrides.clear()
     yield
     Config._patrols.clear()
+    GctConfig._overrides.clear()
 
 
 def test_resolves_recorded_builds():
@@ -72,3 +75,23 @@ def test_track_enable_defaults_to_true():
     # The extractor stopped recording it, but older entries still carry it.
     assert Patrol('1', 'AAAA', 'bbbb', '(n[0:1])', 'n[0:1]').track_enable is True
     assert CUSTOM.track_enable is False
+
+
+def test_gct_config_resolves_default_and_url():
+    default = GctConfig.default()
+    assert default == GctEntry('dmis', '1786369547')
+    url = 'https://static.geetest.com/g5/v1/static/v1.2.5/js/geeGuard.381df10c05b90995add744d8962cbf0a.js'
+    assert GctConfig.from_build(url) == default
+
+
+def test_gct_config_rejects_unknown_build():
+    with pytest.raises(ConfigError, match='no config for v9.9.9-deadbeef'):
+        GctConfig.from_build('v9.9.9-deadbeef')
+
+
+def test_gct_config_register_overrides_and_survives_load():
+    GctConfig.register('v1.2.5-381df10c05b90995add744d8962cbf0a', CUSTOM_GCT)
+    assert GctConfig.default() is CUSTOM_GCT
+    url = 'https://static.geetest.com/g5/v1/static/v1.2.6/js/geeGuard.abcdef1234.js'
+    GctConfig.register(url, CUSTOM_GCT)
+    assert GctConfig.from_build('v1.2.6-abcdef1234') is CUSTOM_GCT

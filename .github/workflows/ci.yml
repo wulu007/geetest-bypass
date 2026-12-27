@@ -87,17 +87,26 @@ jobs:
           if [[ "$VERSION" =~ [._-]?(a|b|rc|alpha|beta|dev)[0-9]*$ ]]; then
             echo "is_prerelease=true" >> $GITHUB_OUTPUT
             echo "make_latest=false" >> $GITHUB_OUTPUT
+            echo "cliff_args=--latest --strip header" >> $GITHUB_OUTPUT
           else
             echo "is_prerelease=false" >> $GITHUB_OUTPUT
             echo "make_latest=true" >> $GITHUB_OUTPUT
+            PREV_STABLE=$(git tag --merged "$REF_NAME" --list 'v[0-9]*' --sort=-v:refname | grep -Ev '^v.*[._-]?(a|b|rc|alpha|beta|dev)[0-9]*$' | grep -Fxv "$REF_NAME" | head -n1)
+            if [[ -n "$PREV_STABLE" ]]; then
+              echo "cliff_args=--strip header --ignore-tags \"^v.*[._-]?(a|b|rc|alpha|beta|dev)[0-9]*\$\" ${PREV_STABLE}..${REF_NAME}" >> $GITHUB_OUTPUT
+            else
+              echo 'cliff_args=--latest --strip header --ignore-tags "^v.*[._-]?(a|b|rc|alpha|beta|dev)[0-9]*$"' >> $GITHUB_OUTPUT
+            fi
           fi
 
       - name: Generate Release Notes
         id: git_cliff
         uses: orhun/git-cliff-action@v4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           config: cliff.toml
-          args: --latest --strip header
+          args: ${{ steps.check_pre.outputs.cliff_args }}
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

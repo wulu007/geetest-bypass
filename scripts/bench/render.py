@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +35,7 @@ ORDER = [
     'slide',
     'voice',
     'icon',
+    'icon_similarity',
     'phrase',
     'nine',
     'word',
@@ -80,10 +82,49 @@ def _wilson(hits: int, total: int, z: float = 1.96) -> tuple[float, float]:
     return ((center - margin) / denom, (center + margin) / denom)
 
 
+_TABLE_RE = re.compile(r'(?m)(^\| :---[^\n]*\n)((?:\|[^\n]*\n?)*)')
+_ROW_RE = re.compile(r'^\|\s*\*\*([^*]+)\*\*')
+
+
+def _sort_key(name: str) -> tuple[int, str]:
+    return (ORDER.index(name) if name in ORDER else 999, name)
+
+
+def _rows_by_name(block: str) -> dict[str, str]:
+    return {
+        m.group(1): line for line in block.splitlines() if (m := _ROW_RE.match(line))
+    }
+
+
+def _merge_only(existing: str, partial_rendered: str, only_names: set[str]) -> str:
+    """Replace or insert only ``only_names`` rows across sections 1..3."""
+    new_tables = [
+        _rows_by_name(m.group(2)) for m in _TABLE_RE.finditer(partial_rendered)
+    ]
+    idx = 0
+
+    def _replace(match: re.Match[str]) -> str:
+        nonlocal idx
+        cur, idx = idx, idx + 1
+        if cur >= 4:
+            return match.group(0)
+        rows = {
+            k: v
+            for k, v in _rows_by_name(match.group(2)).items()
+            if k not in only_names
+        }
+        rows.update(new_tables[cur])
+        body = ''.join(f'{rows[k]}\n' for k in sorted(rows, key=_sort_key))
+        return f'{match.group(1)}{body}'
+
+    return _TABLE_RE.sub(_replace, existing).rstrip('\n') + '\n'
+
+
 def render_benchmark(
     data_path: Path = DEFAULT_DATA,
     template_path: Path = LANGS['en'][0],
     out_path: Path = LANGS['en'][1],
+    only: set[str] | None = None,
 ) -> Path:
     if not data_path.is_file():
         raise FileNotFoundError(f'Benchmark data not found: {data_path}')
@@ -94,11 +135,16 @@ def render_benchmark(
     records: dict[str, dict] = payload.get('records', {})
     env = payload.get('env', {})
 
-    def sort_key(name: str) -> tuple[int, str]:
-        return (ORDER.index(name) if name in ORDER else 999, name)
+    if only is not None:
+        missing = sorted(only - records.keys())
+        if missing:
+            raise KeyError(f'Unknown benchmark types in --only: {", ".join(missing)}')
 
+    target_names = sorted(
+        (n for n in records if only is None or n in only), key=_sort_key
+    )
     types_list = []
-    for name in sorted(records.keys(), key=sort_key):
+    for name in target_names:
         item = records[name]
         samples = int(item.get('samples', 0))
         passed = int(item.get('passed', 0))
@@ -130,9 +176,14 @@ def render_benchmark(
 
     template = Template(template_path.read_text(encoding='utf-8'))
     rendered = template.render(types=types_list, env=env, min_tail=MIN_TAIL_SAMPLES)
+    if only is not None and out_path.is_file():
+        final_text = _merge_only(out_path.read_text(encoding='utf-8'), rendered, only)
+    else:
+        final_text = rendered.rstrip('\n') + '\n'
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(rendered.rstrip('\n') + '\n', encoding='utf-8')
+    with out_path.open('w', encoding='utf-8', newline='\n') as f:
+        f.write(final_text)
     return out_path
 
 
@@ -155,14 +206,27 @@ def main():
     parser.add_argument(
         '--out', type=Path, help='Override output path (needs a single --lang)'
     )
+    parser.add_argument(
+        '--only',
+        action='append',
+        help='Update only specific captcha type(s) in existing docs (comma-separated or repeatable)',
+    )
     args = parser.parse_args()
+
+    only: set[str] | None = None
+    if args.only:
+        only = {
+            part.strip() for raw in args.only for part in raw.split(',') if part.strip()
+        }
 
     langs = list(LANGS) if args.lang == 'all' else [args.lang]
     if (args.template or args.out) and len(langs) != 1:
         parser.error('--template/--out require a single --lang')
     for lang in langs:
         template, out = LANGS[lang]
-        out = render_benchmark(args.data, args.template or template, args.out or out)
+        out = render_benchmark(
+            args.data, args.template or template, args.out or out, only=only
+        )
         print(f'Benchmark report [{lang}] generated -> {out}')
 
 

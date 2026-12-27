@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from enum import Enum
 from typing import (
     TYPE_CHECKING,
@@ -10,6 +11,8 @@ from typing import (
     Required,
     TypedDict,
 )
+
+from wulu_geetest_bypass.fp.locale import Locale
 
 Point = tuple[int, int]
 """ (a, b)  网格/帧索引等无单位整数坐标"""
@@ -27,8 +30,10 @@ SvgGridPos = tuple[int, Point]
 """ (frame, (row, col))   svg/space: 帧+网格 """
 
 if TYPE_CHECKING:
-    from wreq import Client
     from wreq.wreq import ClientConfig
+
+    from .fp.presets import DevicePreset
+    from .geeguard.web_presets import WebPreset
 
 RiskType = Literal[
     'ai',
@@ -46,6 +51,7 @@ RiskType = Literal[
     'winlinze',
 ]
 ClientType = Literal['web', 'web_mobile', 'android', 'ios']
+IconType = Literal['direction', 'similarity']
 Lang = Literal[
     'ara',
     'deu',
@@ -119,10 +125,20 @@ class MatchPayload(BasePayload):
     ques: list[list[int]]
 
 
-class ClickPayload(BasePayload):
-    captcha_type: Literal['icon', 'word']
+class WordPayload(BasePayload):
+    captcha_type: Literal['word']
     imgs: bytes
     ques: list[bytes]
+
+
+class IconPayload(BasePayload):
+    captcha_type: Literal['icon']
+    imgs: bytes
+    ques: list[bytes]
+    icon_type: NotRequired[IconType]
+
+
+ClickPayload = IconPayload | WordPayload
 
 
 class NinePayload(BasePayload):
@@ -161,6 +177,7 @@ class Seccode(TypedDict):
     pass_token: str
     gen_time: str
     captcha_output: str
+    userInfo: NotRequired[str]
 
 
 VerifyResult = Literal['success', 'fail', 'continue', 'forbidden']
@@ -211,16 +228,44 @@ class TimezoneConfig(TypedDict):
 DEFAULT_TZ: TimezoneConfig = {'name': 'Asia/Shanghai', 'offset': 480}
 
 
+@dataclass(frozen=True, slots=True)
+class AndroidConfig:
+    """Android host app info required when ``client_type='android'``."""
+
+    app: str
+    pkg_name: str
+    pkg_sign: str
+    app_version: str
+    build: str
+    sdk_version: str = '1.8.13'
+    extra_info: dict[str, Any] | None = None
+    preset: DevicePreset | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WebConfig:
+    """Web GeeGuard options; all fields have sensible defaults."""
+
+    page_url: str | None = None
+    locale: Locale = Locale.ZH_CN
+    preset: WebPreset | None = None
+    local_id: str | None = None
+    uid: str | None = None
+
+
 class GeetestOptions(TypedDict, total=False):
     captcha_id: Required[str]
-    risk_type: RiskType
+    risk_type: RiskType | str
+    """Risk type or signed string (``'<type>|<ts>|<nonce>|<hmac>'``), default ``'ai'``."""
     client_type: ClientType
     challenge: str
     lang: Lang
     """ Language, default ``"zh"`` """
+    locale: Locale
+    """Client locale (timezone + languages); defaults to ``Locale.ZH_CN``."""
     tz: TimezoneConfig
-    """Timezone payload; see ``TimezoneConfig``. Defaults to ``DEFAULT_TZ``."""
-    user_info: Any
+    """Deprecated: use ``locale`` instead."""
+    user_info: str
     track_enable: bool
     """
     Whether to enable tracking.
@@ -239,7 +284,10 @@ class GeetestOptions(TypedDict, total=False):
 
     voice: bool
     """ Whether to use voice verification """
-    client: Client
+    seed: NotRequired[str | int]
+    """ Seed for deterministic device preset, UA, emulation, ``ce``, and ``GeeToken`` """
+    android: AndroidConfig
+    """ Android host app info; required when ``client_type='android'`` """
     client_options: ClientConfig
     """ wreq.Client config dict """
     pt: Encryption | None
@@ -269,7 +317,12 @@ SvgSolver = Callable[[str, str | bytes], SvgGridPos]
 MatchSolver = Callable[[list[list[int]]], CoordPair | None]
 """match/winlinze: (ques) -> swap pairs"""
 ClickSolver = Callable[[bytes, list[bytes]], ClickPos]
-"""icon/word: (imgs, ques) -> normalized click coords (0~1, relative to image)"""
+"""word: (imgs, ques) -> normalized click coords (0~1, relative to image)"""
+IconSolver = (
+    Callable[[bytes, list[bytes]], ClickPos]
+    | Callable[[bytes, list[bytes], IconType], ClickPos]
+)
+"""icon: (imgs, ques[, icon_type]) -> normalized click coords (0~1, relative to image)"""
 NineSolver = Callable[[bytes, list[bytes], int], GridIndices]
 """nine: (imgs, ques, nine_nums) -> grid indices, 1-based"""
 DrawSolver = Callable[[bytes], ClickPos | TracePoints]
