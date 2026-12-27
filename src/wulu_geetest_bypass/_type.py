@@ -255,7 +255,8 @@ class WebConfig:
 
 class GeetestOptions(TypedDict, total=False):
     captcha_id: Required[str]
-    risk_type: RiskType
+    risk_type: RiskType | str
+    """Risk type or signed string (``'<type>|<ts>|<nonce>|<hmac>'``), default ``'ai'``."""
     client_type: ClientType
     challenge: str
     lang: Lang
