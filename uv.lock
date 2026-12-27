@@ -1559,7 +1559,7 @@ dev = [
 
 [[package]]
 name = "wulu-geetest-bypass-icon"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "extensions/wulu-geetest-bypass-icon" }
 dependencies = [
     { name = "numpy" },

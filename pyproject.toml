@@ -43,7 +43,7 @@ word = ["wulu-geetest-bypass-word>=0.1.1"]
 svg = ["pillow>=12.2.0", "resvg-py>=0.3.2", "wulu-geetest-bypass[image]"]
 slide = ["wulu-geetest-bypass[image]"]
 image = ["opencv-python-headless>=4.13.0.92"]
-icon = ["wulu-geetest-bypass-icon>=0.2.0"]
+icon = ["wulu-geetest-bypass-icon>=0.2.1"]
 phrase = ["wulu-geetest-bypass-phrase>=0.1.1"]
 
 [project.scripts]
