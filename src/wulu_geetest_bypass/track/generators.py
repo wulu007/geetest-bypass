@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import math
 import random
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
 from .builder import TrackBuilder
-from .types import Point, PointerEvent, PointerType, TrackPayload
+from .types import Point, PointerEvent, PointerType, TrackPayload, TrackType
+from ..solver.canvas import CanvasAction, CanvasPoint
 
 
 @dataclass(frozen=True)
@@ -68,6 +71,18 @@ class SlideConfig(BaseConfig):
     h: float = 261.5234375
 
 
+@dataclass(frozen=True)
+class CanvasConfig(BaseConfig):
+    # 画布元素在 geetest_subitem 容器内的归一化矩形 (x, y, w, h)
+    canvas_box: tuple[float, float, float, float] = (0.0, 0.14, 1.0, 0.74)
+    # 按下前移动耗时区间（ms）
+    pre_move: tuple[int, int] = (400, 1000)
+    # 拖拽总耗时区间（ms）
+    drag_duration: tuple[int, int] = (900, 1800)
+    # userresponse.path 采样最小间隔（ms）
+    sample_interval: int = 16
+
+
 class TrackConfig:
     slide = SlideConfig()
     svg = BaseConfig(jitter=0.01)
@@ -75,6 +90,7 @@ class TrackConfig:
     match = TwoClickConfig(jitter=0.05)
     click = MultiClickConfig(jitter=0.02)
     nine = NineConfig(jitter=0.05)
+    canvas = CanvasConfig(jitter=0.008)
 
 
 def _random_origin(cfg: BaseConfig) -> Point:
@@ -348,3 +364,116 @@ def gen_nine_track(
     ]
 
     return _gen_click_sequence(cfg, targets, pointer_type=pointer_type)
+
+
+def _to_container(pt: Point, box: tuple[float, float, float, float]) -> Point:
+    bx, by, bw, bh = box
+    return (bx + pt[0] * bw, by + pt[1] * bh)
+
+
+def _to_canvas(pt: Point, box: tuple[float, float, float, float]) -> Point:
+    bx, by, bw, bh = box
+    return (
+        max(0.0, min(1.0, (pt[0] - bx) / bw)),
+        max(0.0, min(1.0, (pt[1] - by) / bh)),
+    )
+
+
+def _sample_canvas_path(
+    events: Sequence[PointerEvent],
+    *,
+    box: tuple[float, float, float, float],
+    sample_interval: int,
+    t_offset: int = 0,
+    max_points: int = 1024,
+) -> tuple[CanvasPoint, ...]:
+    start_idx = next(
+        (i for i, ev in enumerate(events) if ev[3] == TrackType.DOWN),
+        0,
+    )
+    active = events[start_idx:]
+    if not active:
+        return ()
+
+    path: list[CanvasPoint] = []
+    last_t = -sample_interval
+    for idx, (t, x, y, _) in enumerate(active):
+        is_last = idx == len(active) - 1
+        if idx == 0 or is_last or t - last_t >= sample_interval:
+            cx, cy = _to_canvas((x, y), box)
+            path.append(CanvasPoint(round(cx, 4), round(cy, 4), t + t_offset))
+            last_t = t
+
+    if len(path) > max_points:
+        step = max(1, len(path) // (max_points - 1))
+        path = [*path[:-1:step][: max_points - 1], path[-1]]
+    return tuple(path)
+
+
+def gen_canvas_track(
+    action: CanvasAction,
+    *,
+    wait_ms: int = 0,
+    pointer_type: PointerType = PointerType.MOUSE,
+) -> tuple[TrackPayload, CanvasAction]:
+    """Build synchronized ``new_track`` and timed :class:`CanvasAction` for a canvas solve.
+
+    ``new_track`` coordinates are mapped into ``geetest_subitem`` container space
+    via ``CanvasConfig.canvas_box``, while ``timed_action`` stays in ``<canvas>``
+    normalized ``[0, 1]`` space for ``userresponse``.
+    """
+    if not action.points:
+        raise ValueError('canvas action must contain at least one point')
+
+    cfg = TrackConfig.canvas
+    if action.kind == 'tap':
+        pt = _jitter_inside((action.points[0].x, action.points[0].y), cfg.jitter)
+        c_pt = _to_container(pt, cfg.canvas_box)
+        release_delay = random.randint(*cfg.release_delay)
+        if pointer_type == PointerType.TOUCH:
+            tb = TrackBuilder(c_pt).click(release_delay)
+        else:
+            move_ms = random.randint(*cfg.pre_move)
+            tb = (
+                TrackBuilder(_random_origin(cfg))
+                .move_to(*c_pt, move_ms)
+                .click(release_delay)
+            )
+        events = tb.build()
+        passtime = events[-1][0] + wait_ms
+        timed = CanvasAction(
+            kind='tap',
+            points=(CanvasPoint(round(pt[0], 4), round(pt[1], 4), passtime),),
+        )
+        return _build_payload(cfg, events, pointer_type), timed
+
+    if len(action.points) < 2:
+        raise ValueError('drag canvas action requires at least 2 waypoints')
+
+    waypoints = [_to_container((p.x, p.y), cfg.canvas_box) for p in action.points]
+    lengths = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in pairwise(waypoints)]
+    total_len = sum(lengths) or 1.0
+    total_drag = random.randint(*cfg.drag_duration)
+
+    if pointer_type == PointerType.TOUCH:
+        tb = TrackBuilder(waypoints[0]).down()
+    else:
+        pre_ms = random.randint(*cfg.pre_move)
+        tb = TrackBuilder(_random_origin(cfg)).move_to(*waypoints[0], pre_ms).down()
+
+    for (wx, wy), seg_len in zip(waypoints[1:], lengths, strict=True):
+        seg_ms = max(20, round(total_drag * seg_len / total_len))
+        tb.move_to(wx, wy, seg_ms, linear=True)
+    tb.end()
+
+    events = tb.build()
+    path = _sample_canvas_path(
+        events,
+        box=cfg.canvas_box,
+        sample_interval=cfg.sample_interval,
+        t_offset=wait_ms,
+    )
+    return (
+        _build_payload(cfg, events, pointer_type),
+        CanvasAction(kind='drag', points=path),
+    )

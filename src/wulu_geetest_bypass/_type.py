@@ -34,9 +34,12 @@ if TYPE_CHECKING:
 
     from .fp.presets import DevicePreset
     from .geeguard.web_presets import WebPreset
+    from .parser.scene import ScenePacket
+    from .solver.canvas import CanvasAction
 
 RiskType = Literal[
     'ai',
+    'canvas',
     'slide',
     'match',
     'icon',
@@ -159,8 +162,15 @@ class VoicePayload(BasePayload):
     voice_audio: bytes
 
 
+class CanvasPayload(BasePayload):
+    captcha_type: Literal['canvas']
+    question_path: str
+    answer_path: dict[str, Any]
+
+
 WPayload = (
     AiPayload
+    | CanvasPayload
     | SlidePayload
     | SvgPayload
     | MatchPayload
@@ -329,3 +339,5 @@ DrawSolver = Callable[[bytes], ClickPos | TracePoints]
 """phrase/space/pencil: (imgs) -> normalized click coords or trace points"""
 VoiceSolver = Callable[[bytes, str, str], str]
 """voice: (voice_audio, lang, version) -> digit sequence"""
+CanvasSolver = Callable[['ScenePacket | str'], 'CanvasAction']
+"""canvas: (scene_packet | question_path) -> CanvasAction"""
