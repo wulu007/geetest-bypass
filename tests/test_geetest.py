@@ -5,7 +5,7 @@ from wreq import HeaderMap
 
 from wulu_geetest_bypass import Geetest, Locale
 
-test_risk = ['ai', 'slide', 'match', 'winlinze', 'svg_seed', 'svg_icon']
+test_risk = ['ai', 'canvas', 'slide', 'match', 'winlinze', 'svg_seed', 'svg_icon']
 
 
 @pytest.mark.integration
@@ -13,7 +13,7 @@ test_risk = ['ai', 'slide', 'match', 'winlinze', 'svg_seed', 'svg_icon']
 @pytest.mark.parametrize('risk_type', test_risk)
 async def test_risk_type(risk_type, cid):
     g = Geetest(captcha_id=cid, risk_type=risk_type)
-    result = await g.resolve()
+    result = await g.resolve(1)
     assert result is not None
 
 

@@ -116,6 +116,7 @@ _BENCHMARK_RECORDS: dict[str, dict] = {}
 _KNOWN_TYPES = (
     'slide',
     'voice',
+    'canvas',
     'icon',
     'icon_similarity',
     'phrase',
@@ -130,6 +131,7 @@ _KNOWN_TYPES = (
 _DISPLAY_NAMES = {
     'slide': '滑块拼图',
     'voice': '语音验证码',
+    'canvas': '画布互动',
     'icon': '图标方向点选',
     'icon_similarity': '图标相似点选',
     'phrase': '语序点选',
@@ -235,6 +237,9 @@ def pass_rate(cid, bench_record, out_dir):
     失败的题会把 ``load`` 原始数据与资源归档到 ``resources/solver_debug/<题型>/failed/``，
     ``on_fail(data, case_dir)`` 可追加题型自己的现场图（如 word 的候选框标注），
     ``WULU_FAIL_DUMP=0`` 可关闭归档。
+
+    ``concurrency`` 控制同时进行的题数（默认 1），也可用 ``WULU_<TYPE>_PASS_CONCURRENCY``
+    覆盖；每个 worker 使用独立的 ``Geetest`` 客户端。
     """
 
     async def _run(
@@ -246,6 +251,7 @@ def pass_rate(cid, bench_record, out_dir):
         captcha_id: str | None = None,
         record_as: str | None = None,
         on_fail=None,
+        concurrency: int = 1,
         **options,
     ) -> tuple[int, int]:
         import asyncio
@@ -257,96 +263,138 @@ def pass_rate(cid, bench_record, out_dir):
         tag = name.upper()
         total = samples or int(os.environ.get(f'WULU_{tag}_PASS_SAMPLES', '50'))
         floor = float(os.environ.get(f'WULU_{tag}_MIN_RATE', floor))
-        # pyrefly: ignore[bad-argument-type]
-        g = Geetest(captcha_id=captcha_id or cid, risk_type=risk_type, **options)
+        concurrency = max(
+            1,
+            int(os.environ.get(f'WULU_{tag}_PASS_CONCURRENCY', str(concurrency))),
+        )
 
         hit = attempted = blocked = 0
         solver_errors = 0
         streak = 0
+        stop = False
         dump = os.environ.get('WULU_FAIL_DUMP', '1') != '0'
         failed_dirs: list[Path] = []
         solver_times: list[float] = []
         e2e_times: list[float] = []
-        while attempted < total:
-            t0 = time.perf_counter()
-            data = await g.load()
-            raw = copy.deepcopy(data)  # verify 会就地改写 data，先留一份原样
-            try:
-                resp = await g.verify(data)
-            except RateLimitError:
-                print(f'{name}(accuracy): 限流，退避 5s', flush=True)
-                await asyncio.sleep(5.0)
-                continue
-            except ApiError as e:
-                streak += 1
-                print(f'{name}(accuracy): 接口错误 {type(e).__name__}: {e}', flush=True)
-                if streak >= 3:
-                    print(f'{name}(accuracy): 连续 3 次接口错误，提前结束', flush=True)
-                    break
-                continue
-            except Exception as e:  # noqa: BLE001
-                if 'curl_cffi' in type(e).__module__ or isinstance(
-                    e, (ConnectionError, TimeoutError)
-                ):
-                    streak += 1
+        queue: asyncio.Queue[int] = asyncio.Queue()
+        for i in range(total):
+            queue.put_nowait(i)
+
+        async def worker() -> None:
+            nonlocal hit, attempted, blocked, solver_errors, streak, stop
+            # pyrefly: ignore[bad-argument-type]
+            g = Geetest(captcha_id=captcha_id or cid, risk_type=risk_type, **options)
+            while not stop:
+                try:
+                    queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    return
+                while True:
+                    if stop:
+                        return
+                    t0 = time.perf_counter()
+                    data = await g.load()
+                    raw = copy.deepcopy(data)  # verify 会就地改写 data，先留一份原样
+                    try:
+                        resp = await g.verify(data)
+                    except RateLimitError:
+                        print(f'{name}(accuracy): 限流，退避 5s', flush=True)
+                        await asyncio.sleep(5.0)
+                        continue
+                    except ApiError as e:
+                        streak += 1
+                        print(
+                            f'{name}(accuracy): 接口错误 {type(e).__name__}: {e}',
+                            flush=True,
+                        )
+                        if streak >= 3:
+                            print(
+                                f'{name}(accuracy): 连续 3 次接口错误，提前结束',
+                                flush=True,
+                            )
+                            stop = True
+                            return
+                        continue
+                    except Exception as e:  # noqa: BLE001
+                        if 'curl_cffi' in type(e).__module__ or isinstance(
+                            e, (ConnectionError, TimeoutError)
+                        ):
+                            streak += 1
+                            print(
+                                f'{name}(accuracy): 网络错误 {type(e).__name__}: {e}',
+                                flush=True,
+                            )
+                            if streak >= 3:
+                                print(
+                                    f'{name}(accuracy): 连续 3 次网络错误，提前结束',
+                                    flush=True,
+                                )
+                                stop = True
+                                return
+                            continue
+                        # 求解器抛错（如检测不到目标）就是这次作答失败，不能从分母里消失
+                        streak = 0
+                        attempted += 1
+                        solver_errors += 1
+                        print(
+                            f'{name}(accuracy): {attempted:>3d}/{total} solver-error '
+                            f'{type(e).__name__}: {e}',
+                            flush=True,
+                        )
+                        if solver_errors >= 5 and hit == 0:
+                            print(
+                                f'{name}(accuracy): 连续求解失败，提前结束', flush=True
+                            )
+                            stop = True
+                            return
+                        break
+                    streak = 0
+                    e2e = (time.perf_counter() - t0) * 1000
+
+                    result = resp['data']['result']
+                    if result == 'forbidden':
+                        blocked += 1
+                        print(
+                            f'{name}(accuracy): forbidden 第 {blocked} 次', flush=True
+                        )
+                        if blocked >= 3:
+                            print(f'{name}(accuracy): 连续风控，提前结束', flush=True)
+                            stop = True
+                            return
+                        await asyncio.sleep(30.0)
+                        continue
+
+                    attempted += 1
+                    hit += result == 'success'
+                    e2e_times.append(e2e)
+                    if result != 'success' and dump:
+                        # pyrefly: ignore[bad-argument-type]
+                        case = _dump_failure(out_dir, name, attempted, raw, data, resp)
+                        failed_dirs.append(case)
+                        if on_fail is not None:
+                            try:
+                                on_fail(data, case)
+                            except Exception as e:  # noqa: BLE001
+                                print(f'{name}(accuracy): 失败回调出错 {e}', flush=True)
+                    # verify 内部才把图片/音频下载到 data 里，所以求解器只能在这之后单独计时
+                    if solve is not None:
+                        try:
+                            t1 = time.perf_counter()
+                            solve(data)
+                            solver_times.append((time.perf_counter() - t1) * 1000)
+                        except Exception as e:  # noqa: BLE001
+                            print(
+                                f'{name}(accuracy): 求解器二次调用失败 {e}',
+                                flush=True,
+                            )
                     print(
-                        f'{name}(accuracy): 网络错误 {type(e).__name__}: {e}',
+                        f'{name}(accuracy): {attempted:>3d}/{total} {result}',
                         flush=True,
                     )
-                    if streak >= 3:
-                        print(
-                            f'{name}(accuracy): 连续 3 次网络错误，提前结束', flush=True
-                        )
-                        break
-                    continue
-                # 求解器抛错（如检测不到目标）就是这次作答失败，不能从分母里消失
-                streak = 0
-                attempted += 1
-                solver_errors += 1
-                print(
-                    f'{name}(accuracy): {attempted:>3d}/{total} solver-error '
-                    f'{type(e).__name__}: {e}',
-                    flush=True,
-                )
-                if solver_errors >= 5 and hit == 0:
-                    print(f'{name}(accuracy): 连续求解失败，提前结束', flush=True)
+                    await asyncio.sleep(0.5)
                     break
-                continue
-            streak = 0
-            e2e = (time.perf_counter() - t0) * 1000
 
-            result = resp['data']['result']
-            if result == 'forbidden':
-                blocked += 1
-                print(f'{name}(accuracy): forbidden 第 {blocked} 次', flush=True)
-                if blocked >= 3:
-                    print(f'{name}(accuracy): 连续风控，提前结束', flush=True)
-                    break
-                await asyncio.sleep(30.0)
-                continue
-
-            attempted += 1
-            hit += result == 'success'
-            e2e_times.append(e2e)
-            if result != 'success' and dump:
-                # pyrefly: ignore[bad-argument-type]
-                case = _dump_failure(out_dir, name, attempted, raw, data, resp)
-                failed_dirs.append(case)
-                if on_fail is not None:
-                    try:
-                        on_fail(data, case)
-                    except Exception as e:  # noqa: BLE001
-                        print(f'{name}(accuracy): 失败回调出错 {e}', flush=True)
-            # verify 内部才把图片/音频下载到 data 里，所以求解器只能在这之后单独计时
-            if solve is not None:
-                try:
-                    t1 = time.perf_counter()
-                    solve(data)
-                    solver_times.append((time.perf_counter() - t1) * 1000)
-                except Exception as e:  # noqa: BLE001
-                    print(f'{name}(accuracy): 求解器二次调用失败 {e}', flush=True)
-            print(f'{name}(accuracy): {attempted:>3d}/{total} {result}', flush=True)
-            await asyncio.sleep(0.5)
+        await asyncio.gather(*(worker() for _ in range(concurrency)))
 
         assert attempted, '一题都没提交成功（全被风控或限流）'
         bench_record(
