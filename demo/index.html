@@ -92,9 +92,18 @@
           padding: 12px 12px 24px;
         }
         .tab-body > .log,
-        .tab-body > pre {
+        .tab-body > pre,
+        .scene-main > #pre-scene {
           min-height: 260px;
           max-height: 60dvh;
+        }
+        .scene-main {
+          flex-direction: column;
+          flex: none;
+        }
+        .scene-preview {
+          flex: none;
+          width: 100%;
         }
       }
       .panel {
@@ -417,6 +426,79 @@
       .reports > pre {
         height: clamp(120px, 22vh, 240px);
       }
+      .scene-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .scene-bar input {
+        flex: 1;
+        min-width: 0;
+      }
+      .scene-meta {
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 8px;
+      }
+      .scene-main {
+        flex: 1 1 0;
+        min-height: 0;
+        display: flex;
+        gap: 12px;
+        align-items: stretch;
+      }
+      .scene-preview {
+        flex: 0 0 clamp(250px, 38%, 340px);
+        min-height: 0;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: #fafbfc;
+      }
+      .scene-preview[hidden] {
+        display: none;
+      }
+      .scene-preview-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 12px;
+      }
+      .scene-preview-bar input[type='range'] {
+        flex: 1;
+        min-width: 72px;
+      }
+      .scene-preview-prompt {
+        font-size: 12px;
+        color: var(--text);
+        line-height: 1.45;
+      }
+      .scene-preview-canvas-wrap {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 6px;
+      }
+      #scene-canvas {
+        display: block;
+        max-width: 100%;
+        max-height: 260px;
+        height: auto;
+      }
+      .scene-main > #pre-scene {
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 0;
+      }
       /* 模式切换：带 data-mode 的块只在自己那一模式里显示 */
       body.mode-captcha [data-mode='guard'],
       body.mode-guard [data-mode='captcha'] {
@@ -515,6 +597,7 @@
               <option value="space">space</option>
               <option value="pencil">pencil</option>
               <option value="voice">voice</option>
+              <option value="canvas">canvas</option>
             </select>
           </div>
 
@@ -659,6 +742,9 @@
                 w 明文（hook 捕获）
               </button>
               <button class="tab" data-tab="track">轨迹原始数据</button>
+              <button class="tab" data-tab="scene" data-mode="captcha">
+                Scene Packet
+              </button>
               <button class="tab" data-tab="collectors" data-mode="guard">
                 采集器
               </button>
@@ -680,10 +766,39 @@
             <pre
               id="pre-track"><span class="empty">尚未捕获，先在页面上把验证过掉</span></pre>
           </div>
+          <div class="tab-body" id="body-scene" hidden>
+            <div class="scene-bar">
+              <input
+                id="scene-input"
+                type="text"
+                spellcheck="false"
+                placeholder="自动捕获 canvas 题型，或在此粘贴 question_path（Base64）后点解析" />
+              <button id="btn-decode-scene">解析</button>
+              <button id="btn-scene-toggle" hidden>收起预览</button>
+            </div>
+            <div class="scene-meta" id="scene-status">尚未捕获 Scene Packet</div>
+            <div class="scene-main">
+              <div class="scene-preview" id="scene-preview" hidden>
+                <div class="scene-preview-canvas-wrap">
+                  <canvas id="scene-canvas" width="300" height="260"></canvas>
+                </div>
+                <div class="scene-preview-bar">
+                  <button id="btn-scene-play">暂停</button>
+                  <input id="scene-range" type="range" min="0" max="0" value="0" />
+                  <span class="hint" id="scene-frame-label">0 / 0</span>
+                </div>
+                <div class="scene-preview-prompt" id="scene-prompt" hidden></div>
+              </div>
+              <pre
+                id="pre-scene"><span class="empty">尚未捕获 Scene Packet，过一轮 canvas 题或在上方粘贴 question_path 解析</span></pre>
+            </div>
+          </div>
           <div class="tab-body" id="body-collectors" hidden>
             <div class="collectors-bar">
               <span class="hint" id="collectors-status">尚未捕获采集器</span>
-              <label class="chk" title="只影响 /g2/api/v1/client_report 这一个端点">
+              <label
+                class="chk"
+                title="只影响 /g2/api/v1/client_report 这一个端点">
                 <input type="checkbox" id="chk-block-report" checked />
                 拦截 client_report 上报
               </label>
@@ -698,7 +813,11 @@
               id="pre-collectors"><span class="empty">尚未捕获采集器</span></pre>
             <div class="reports">
               <div class="collectors-bar">
-                <span class="hint">被拦截的 client_report（<b id="report-count">0</b>）</span>
+                <span class="hint">
+                  被拦截的 client_report（
+                  <b id="report-count">0</b>
+                  ）
+                </span>
               </div>
               <pre
                 id="pre-reports"><span class="empty">尚未拦截到上报</span></pre>
@@ -776,6 +895,7 @@
           validate: '验证结果 getValidate()',
           payload: 'w 明文（hook 捕获）',
           track: '轨迹原始数据',
+          scene: 'Scene Packet',
           collectors: '采集器',
         },
         guard: {
@@ -783,6 +903,7 @@
           validate: 'env 采集结果',
           payload: 'gee_token',
           track: '明文载荷（hook 捕获）',
+          scene: 'Scene Packet',
           collectors: '采集器（hook 捕获）',
         },
       }
@@ -791,12 +912,14 @@
           validate: '尚未验证',
           payload: '尚未捕获，先在页面上把验证过掉',
           track: '尚未捕获，先在页面上把验证过掉',
+          scene: '尚未捕获 Scene Packet，过一轮 canvas 题或在上方粘贴 question_path 解析',
           collectors: '尚未捕获采集器',
         },
         guard: {
           validate: '尚未获取 env',
           payload: '尚未获取 gee_token',
           track: '尚未捕获明文载荷',
+          scene: '尚未捕获 Scene Packet',
           collectors: '尚未捕获采集器，先点「获取 gee_token」让 GeeGuard 跑一轮',
         },
       }
@@ -950,14 +1073,15 @@
         captcha = null
       }
 
-      const DATA_TABS = ['validate', 'payload', 'track', 'collectors']
+      const DATA_TABS = ['validate', 'payload', 'track', 'scene', 'collectors']
       const TAB_PRE = {
         validate: '#pre-validate',
         payload: '#pre-w',
         track: '#pre-track',
+        scene: '#pre-scene',
         collectors: '#pre-collectors',
       }
-      const tabData = { validate: null, payload: null, track: null, collectors: null }
+      const tabData = { validate: null, payload: null, track: null, scene: null, collectors: null }
       let activeTab = 'log'
 
       // 跟 JSON.stringify(v, null, 2) 一样，但「纯量数组」压成一行，
@@ -1001,6 +1125,754 @@
       const renderResult = (d) => renderTab('validate', d)
       const renderPayload = (d) => renderTab('payload', d)
       const renderTrack = (d) => renderTab('track', d)
+
+      function bytesToHexPreview(u8, limit = 24) {
+        const n = Math.min(u8.length, limit)
+        let hex = ''
+        for (let i = 0; i < n; i++) hex += u8[i].toString(16).padStart(2, '0')
+        return u8.length > limit ? hex + '…' : hex
+      }
+
+      class SceneReader {
+        constructor(bytes) {
+          this.bytes = bytes
+          this.pos = 0
+        }
+        byte() {
+          if (this.pos >= this.bytes.length) throw new Error('Scene Packet 越界')
+          return this.bytes[this.pos++]
+        }
+        uint() {
+          let val = 0
+          let mul = 1
+          for (let i = 0; i < 5; i++) {
+            const b = this.byte()
+            val += (b & 127) * mul
+            if (val > 536870911) throw new Error('varint 溢出')
+            if (!(b & 128)) return val
+            mul *= 128
+          }
+          throw new Error('varint 过长')
+        }
+        sint() {
+          const v = this.uint()
+          return v % 2 ? -(v + 1) / 2 : v / 2
+        }
+        take(len) {
+          if (len > this.bytes.length - this.pos) throw new Error('Scene Packet 截断')
+          const out = this.bytes.subarray(this.pos, this.pos + len)
+          this.pos += len
+          return out
+        }
+        end() {
+          if (this.pos !== this.bytes.length) throw new Error('Scene Packet 存在未读取字节')
+        }
+      }
+
+      function decodeVarintStream(u8) {
+        const r = new SceneReader(u8)
+        const out = []
+        while (r.pos < u8.length) out.push(r.sint())
+        return out
+      }
+
+      function readSceneFill(r, palette) {
+        const obj = { fill: palette[r.uint()] }
+        if (r.byte()) obj.op = r.sint() / 1e6
+        return obj
+      }
+
+      function readScenePath(r) {
+        const raw = r.take(r.uint())
+        return decodeVarintStream(raw)
+      }
+
+      function readSceneLayers(r, palette) {
+        const n = r.uint()
+        const out = []
+        for (let i = 0; i < n; i++) {
+          const layer = readSceneFill(r, palette)
+          layer.g = readScenePath(r)
+          out.push(layer)
+        }
+        return out
+      }
+
+      async function decodeScenePacket(b64) {
+        const clean = String(b64 || '').trim()
+        if (!clean) throw new Error('question_path 为空')
+        const bin = atob(clean)
+        const raw = Uint8Array.from(bin, (c) => c.charCodeAt(0))
+        const meta = {
+          base64_len: clean.length,
+          raw_bytes: raw.length,
+          header_byte: raw[0],
+          compressed: raw[0] === 2,
+        }
+        let payload = raw
+        if (raw[0] === 2) {
+          if (raw.length < 9) throw new Error('压缩头长度不足')
+          const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
+          meta.compressed_len = dv.getUint32(1, true)
+          meta.uncompressed_len = dv.getUint32(5, true)
+          const stream = new Blob([raw.subarray(9)]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
+          payload = new Uint8Array(await new Response(stream).arrayBuffer())
+          meta.actual_uncompressed = payload.length
+        }
+
+        const root = new SceneReader(payload)
+        meta.packet_ver = root.byte()
+        if (meta.packet_ver !== 1) throw new Error('不支持的 Scene 版本: ' + meta.packet_ver)
+
+        const tags = {}
+        while (root.pos < payload.length) {
+          const tag = root.byte()
+          const len = root.uint()
+          tags[tag] = root.take(len)
+        }
+        meta.tags = Object.keys(tags).map(Number).sort((a, b) => a - b)
+
+        const tagReader = (id) => {
+          if (!tags[id]) throw new Error('缺少 TLV tag ' + id)
+          return new SceneReader(tags[id])
+        }
+
+        let r = tagReader(130)
+        const palCount = r.uint()
+        const palette = []
+        for (let i = 0; i < palCount; i++) {
+          const c1 = r.byte().toString(16).padStart(2, '0')
+          const c2 = r.byte().toString(16).padStart(2, '0')
+          const c3 = r.byte().toString(16).padStart(2, '0')
+          palette.push('#' + c1 + c2 + c3)
+        }
+        r.end()
+
+        r = tagReader(129)
+        const scene = {
+          version: 2,
+          renderer: 'canvas2d',
+          encoding: 'varint-paths+delta-keyframes',
+          w: r.uint(),
+          h: r.uint(),
+          bg: palette[r.uint()],
+          palette,
+        }
+        r.end()
+
+        r = tagReader(131)
+        scene.below = readSceneLayers(r, palette)
+        r.end()
+
+        scene.dyn = []
+        scene.anim = null
+
+        r = tagReader(132)
+        scene.above = readSceneLayers(r, palette)
+        r.end()
+
+        if (tags[133]) {
+          r = tagReader(133)
+          const anim = {
+            fps: r.uint(),
+            loop: !!r.byte(),
+            frame_count: r.uint(),
+            key_count: r.uint(),
+            codec: 'delta-varint-base64',
+            strides: [],
+            samples: [],
+          }
+          const dynCount = r.uint()
+          for (let i = 0; i < dynCount; i++) {
+            const item = readSceneFill(r, palette)
+            const kind = r.byte()
+            if (kind === 0) {
+              item.primitive = 'regular-polygons'
+              item.sides = r.uint()
+            } else {
+              item.pts = r.sint() / 1000
+              if (kind === 2) item.ring = true
+            }
+            const stride = r.uint()
+            const arr = readScenePath(r)
+            for (let k = stride; k < arr.length; k++) arr[k] += arr[k - stride]
+            anim.strides.push(stride)
+            anim.samples.push(arr)
+            scene.dyn.push(item)
+          }
+          r.end()
+          scene.anim = anim
+        }
+
+        if (tags[135]) {
+          r = tagReader(135)
+          const dynCount = r.uint()
+          for (let i = 0; i < dynCount; i++) {
+            const item = readSceneFill(r, palette)
+            const pts = r.uint() / 1000
+            if (pts) item.pts = pts
+            item.ring = !!r.byte()
+            scene.dyn.push(item)
+          }
+          const tr = new SceneReader(r.take(r.uint()))
+          r.end()
+
+          const anim = {
+            fps: tr.uint(),
+            loop: !!tr.uint(),
+            frame_count: tr.uint(),
+          }
+          tr.uint() // dynCount
+          const readVec = () => {
+            const n = tr.uint()
+            const arr = []
+            for (let i = 0; i < n; i++) arr.push(tr.sint())
+            return arr
+          }
+          const readFrames = () => {
+            const frames = []
+            let prev = []
+            for (let f = 0; f < anim.frame_count; f++) {
+              const cur = readVec()
+              for (let i = 0; i < cur.length; i++) cur[i] += prev[i] || 0
+              frames.push(cur)
+              prev = cur
+            }
+            return frames
+          }
+          scene.tape = []
+          for (let i = 0; i < dynCount; i++) {
+            const items = []
+            if (tr.uint()) {
+              const subCount = tr.uint()
+              for (let s = 0; s < subCount; s++) {
+                const hasBase = tr.uint()
+                const base = hasBase ? readVec() : null
+                items.push({ base, frames: readFrames() })
+              }
+            } else {
+              items.push({ base: null, frames: readFrames() })
+            }
+            scene.tape.push(items)
+          }
+          tr.end()
+          scene.anim = anim
+        }
+
+        let rasterRaw = null
+        if (tags[137]) {
+          r = tagReader(137)
+          const raster = {
+            x: r.uint(),
+            y: r.uint(),
+            w: r.uint(),
+            h: r.uint(),
+            width: r.uint(),
+            height: r.uint(),
+            cell: r.uint(),
+            dot: r.uint(),
+            dark: r.uint(),
+            light: r.uint(),
+            speed: r.uint(),
+            shift: r.uint(),
+            driftX: r.uint(),
+            driftY: r.uint(),
+            period: r.uint(),
+            phase: r.uint(),
+            opacity: r.uint(),
+          }
+          const texture = r.take(r.uint())
+          const region = r.take(r.uint())
+          const overlay = r.take(r.uint())
+          r.end()
+          rasterRaw = { ...raster, texture, region, overlay }
+          raster.texture = { length: texture.length, hex: bytesToHexPreview(texture) }
+          raster.region = { length: region.length, hex: bytesToHexPreview(region) }
+          raster.overlay = { length: overlay.length, hex: bytesToHexPreview(overlay) }
+          scene.raster = raster
+          scene.anim = { fps: 60, frame_count: 36000, loop: false }
+        }
+
+        if (tags[138] && scene.raster) {
+          r = tagReader(138)
+          const m2 = {
+            driftX: r.uint(),
+            driftY: r.uint(),
+            period: r.uint(),
+            phase: r.uint(),
+            shift: r.uint(),
+            speed: r.uint(),
+          }
+          r.end()
+          scene.raster.motion2 = m2
+          if (rasterRaw) rasterRaw.motion2 = m2
+        }
+
+        if (tags[139] && scene.raster) {
+          r = tagReader(139)
+          r.uint()
+          const dotLayers = []
+          for (let i = 0; i < 2; i++) {
+            dotLayers.push({
+              shift: r.uint(),
+              vx: r.sint() / 1000,
+              vy: r.sint() / 1000,
+            })
+          }
+          r.end()
+          scene.raster.dotLayers = dotLayers
+          if (rasterRaw) rasterRaw.dotLayers = dotLayers
+        }
+
+        if (tags[140] && scene.raster) {
+          r = tagReader(140)
+          r.uint()
+          const cnt = r.uint()
+          const regions = []
+          const rawRegions = []
+          for (let i = 0; i < cnt; i++) {
+            const reg = {
+              driftX: r.uint(),
+              driftY: r.uint(),
+              period: r.uint(),
+              phase: r.uint(),
+              shift: r.uint(),
+              speed: r.uint(),
+            }
+            const buf = r.take(r.uint())
+            regions.push({ ...reg, region: { length: buf.length, hex: bytesToHexPreview(buf) } })
+            rawRegions.push({ ...reg, region: buf })
+          }
+          r.end()
+          scene.raster.regions = regions
+          if (rasterRaw) rasterRaw.regions = rawRegions
+        }
+
+        const readCandidate = (cr) => {
+          const vals = []
+          for (let i = 0; i < 6; i++) vals.push(cr.sint() / 10)
+          return {
+            origin: vals.slice(0, 2),
+            hitbox: { x: vals[2], y: vals[3], w: vals[4], h: vals[5] },
+            layers: readSceneLayers(cr, palette),
+          }
+        }
+
+        r = tagReader(134)
+        const interMode = r.byte()
+        if (interMode === 0) {
+          scene.interaction = { mode: 'tap' }
+        } else if (interMode === 1) {
+          scene.interaction = {
+            ...readCandidate(r),
+            mode: 'drag',
+            axis: 'xy',
+            submit: 'end',
+            bounds: { x: 0, y: 0, w: scene.w, h: scene.h },
+          }
+        } else {
+          const cCount = r.uint()
+          const candidates = []
+          for (let i = 0; i < cCount; i++) candidates.push(readCandidate(r))
+          scene.interaction = {
+            mode: 'drag',
+            candidates,
+            axis: 'xy',
+            submit: 'end',
+            bounds: { x: 0, y: 0, w: scene.w, h: scene.h },
+          }
+        }
+        r.end()
+
+        if (tags[136]) {
+          r = tagReader(136)
+          const kind = ['stroke', 'rotate', 'rate'][r.byte()]
+          const ctrl = { kind }
+          if (kind !== 'stroke') {
+            const div = kind === 'rotate' ? 10 : 1000
+            ctrl.cx = r.sint() / div
+            ctrl.cy = r.sint() / div
+          }
+          if (kind === 'rate') {
+            ctrl.min = r.sint() / 1000
+            ctrl.max = r.sint() / 1000
+            ctrl.value = r.sint() / 1000
+            ctrl.scale = r.sint() / 1000
+            ctrl.layers = readSceneLayers(r, palette)
+          }
+          r.end()
+          scene.control = ctrl
+        }
+
+        return { meta, scene, rasterRaw }
+      }
+
+      const scenePlayer = {
+        raf: null,
+        playing: false,
+        frame: 0,
+        lastTs: 0,
+        scene: null,
+        raster: null,
+      }
+
+      function createRasterMask(buf, w, h) {
+        const c = document.createElement('canvas')
+        c.width = w
+        c.height = h
+        const ctx = c.getContext('2d')
+        const img = ctx.createImageData(w, h)
+        for (let i = 0; i < w * h; i++) {
+          img.data[i * 4 + 3] = (buf[i >> 3] >> (7 - (i & 7))) & 1 ? 255 : 0
+        }
+        ctx.putImageData(img, 0, 0)
+        return c
+      }
+
+      function buildRasterPreview(spec) {
+        if (!spec) return null
+        const makeC = () => {
+          const c = document.createElement('canvas')
+          c.width = spec.width
+          c.height = spec.height
+          return c
+        }
+        const atlas = makeC()
+        const signal = makeC()
+        const region = createRasterMask(spec.region, spec.width, spec.height)
+        const overlay = createRasterMask(spec.overlay, spec.width, spec.height)
+        const regions = spec.regions ? spec.regions.map((rg) => createRasterMask(rg.region, spec.width, spec.height)) : null
+        const dots = spec.dotLayers ? [makeC(), makeC()] : null
+        const dotCtx = dots ? [dots[0].getContext('2d'), dots[1].getContext('2d')] : null
+        const actx = atlas.getContext('2d')
+        actx.fillStyle = `rgb(${spec.light},${spec.light},${spec.light})`
+        actx.fillRect(0, 0, spec.width, spec.height)
+        const dark = `rgb(${spec.dark},${spec.dark},${spec.dark})`
+        actx.fillStyle = dark
+        if (dotCtx) dotCtx[0].fillStyle = dotCtx[1].fillStyle = dark
+        const cols = spec.width / spec.cell
+        const total = cols * (spec.height / spec.cell)
+        for (let i = 0; i < total; i++) {
+          const byte = spec.texture[i >> 1]
+          const nib = i & 1 ? byte & 15 : byte >> 4
+          const x = (i % cols) * spec.cell + (nib >> 2)
+          const y = Math.floor(i / cols) * spec.cell + (nib & 3)
+          actx.fillRect(x, y, spec.dot, spec.dot)
+          if (dotCtx) dotCtx[((1103515245 * (i + 1)) >>> 16) & 1].fillRect(x, y, spec.dot, spec.dot)
+        }
+        return { spec, atlas, signal, region, overlay, regions, dots }
+      }
+
+      function drawTiled(ctx, img, ox, oy, w, h) {
+        const x0 = ((ox % w) + w) % w
+        const y0 = ((oy % h) + h) % h
+        ctx.imageSmoothingEnabled = false
+        for (let dx = -1; dx <= 0; dx++) {
+          for (let dy = -1; dy <= 0; dy++) ctx.drawImage(img, x0 + dx * w, y0 + dy * h)
+        }
+      }
+
+      function drawRasterPreview(ctx, rp, tSec) {
+        const { spec, atlas, signal, region, overlay, regions, dots } = rp
+        const { width: w, height: h } = spec
+        const sctx = signal.getContext('2d')
+        ctx.save()
+        ctx.translate(spec.x, spec.y)
+        ctx.scale(spec.w / w, spec.h / h)
+        ctx.beginPath()
+        ctx.rect(0, 0, w, h)
+        ctx.clip()
+        if (spec.dotLayers && dots) {
+          ctx.fillStyle = `rgb(${spec.light},${spec.light},${spec.light})`
+          ctx.fillRect(0, 0, w, h)
+          for (let i = 0; i < 2; i++) {
+            const dl = spec.dotLayers[i]
+            const mask = i ? overlay : region
+            sctx.clearRect(0, 0, w, h)
+            drawTiled(sctx, dots[i], 0, (tSec * spec.speed * h) / spec.h, w, h)
+            sctx.globalCompositeOperation = 'destination-out'
+            sctx.drawImage(mask, 0, 0)
+            sctx.globalCompositeOperation = 'source-over'
+            ctx.drawImage(signal, 0, 0)
+            sctx.clearRect(0, 0, w, h)
+            drawTiled(sctx, dots[i], dl.shift + (tSec * dl.vx * w) / spec.w, (tSec * dl.vy * h) / spec.h, w, h)
+            sctx.globalCompositeOperation = 'destination-in'
+            sctx.drawImage(mask, 0, 0)
+            sctx.globalCompositeOperation = 'source-over'
+            ctx.drawImage(signal, 0, 0)
+          }
+        } else {
+          const vy = (tSec * spec.speed * h) / spec.h
+          const ang = (tSec * Math.PI * 2) / (spec.period / 1000) + spec.phase / 1000
+          const rx = Math.round(((spec.driftX * w) / spec.w) * Math.sin(ang))
+          const ry = Math.round(((spec.driftY * h) / spec.h) * Math.sin(ang * Math.SQRT2 + Math.PI / 3))
+          drawTiled(ctx, atlas, 0, vy, w, h)
+          sctx.clearRect(0, 0, w, h)
+          drawTiled(sctx, atlas, spec.shift, -vy, w, h)
+          sctx.globalCompositeOperation = 'destination-in'
+          sctx.drawImage(region, rx, ry)
+          sctx.globalCompositeOperation = 'source-over'
+          ctx.drawImage(signal, 0, 0)
+          if (spec.regions && regions) {
+            for (let i = 0; i < spec.regions.length; i++) {
+              const rg = spec.regions[i]
+              const a = (tSec * Math.PI * 2) / (rg.period / 1000) + rg.phase / 1000
+              sctx.clearRect(0, 0, w, h)
+              drawTiled(sctx, atlas, rg.shift, (-tSec * rg.speed * h) / spec.h, w, h)
+              sctx.globalCompositeOperation = 'destination-in'
+              sctx.drawImage(
+                regions[i],
+                Math.round(((rg.driftX * w) / spec.w) * Math.sin(a)),
+                Math.round(((rg.driftY * h) / spec.h) * Math.sin(a * Math.SQRT2 + Math.PI / 3))
+              )
+              sctx.globalCompositeOperation = 'source-over'
+              ctx.drawImage(signal, 0, 0)
+            }
+          } else if (spec.motion2) {
+            const m2 = spec.motion2
+            const a = (tSec * Math.PI * 2) / (m2.period / 1000) + m2.phase / 1000
+            sctx.clearRect(0, 0, w, h)
+            drawTiled(sctx, atlas, m2.shift, (-tSec * m2.speed * h) / spec.h, w, h)
+            sctx.globalCompositeOperation = 'destination-in'
+            sctx.drawImage(
+              overlay,
+              Math.round(((m2.driftX * w) / spec.w) * Math.sin(a)),
+              Math.round(((m2.driftY * h) / spec.h) * Math.sin(a * Math.SQRT2 + Math.PI / 3))
+            )
+            sctx.globalCompositeOperation = 'source-over'
+            ctx.drawImage(signal, 0, 0)
+          } else {
+            ctx.globalAlpha = spec.opacity / 1000
+            ctx.drawImage(overlay, 0, 0)
+            ctx.globalAlpha = 1
+          }
+        }
+        ctx.restore()
+      }
+
+      function drawShape(ctx, style, data) {
+        ctx.beginPath()
+        if (style.primitive === 'regular-polygons') {
+          for (let i = 0; i < data.length; i += 3) {
+            const cx = data[i] / 10
+            const cy = data[i + 1] / 10
+            const r = data[i + 2] / 10
+            for (let k = 0; k < style.sides; k++) {
+              const a = (2 * k * Math.PI) / style.sides
+              if (k === 0) ctx.moveTo(cx + r * Math.cos(a), cy + r * Math.sin(a))
+              else ctx.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a))
+            }
+            ctx.closePath()
+          }
+        } else if (style.pts) {
+          for (let i = 0; i < data.length; i += 2) {
+            const cx = data[i] / 10
+            const cy = data[i + 1] / 10
+            for (let k = 0; k < 8; k++) {
+              const a = (k * Math.PI) / 4 + Math.PI / 8
+              if (k === 0) ctx.moveTo(cx + Math.cos(a) * style.pts, cy + Math.sin(a) * style.pts)
+              else ctx.lineTo(cx + Math.cos(a) * style.pts, cy + Math.sin(a) * style.pts)
+            }
+            ctx.closePath()
+            if (style.ring) {
+              for (let k = 7; k >= 0; k--) {
+                const a = (k * Math.PI) / 4 + Math.PI / 8
+                const r2 = 0.55 * style.pts
+                if (k === 7) ctx.moveTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2)
+                else ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2)
+              }
+              ctx.closePath()
+            }
+          }
+        } else {
+          let i = 0
+          while (i < data.length) {
+            const n = data[i++]
+            let x = data[i++]
+            let y = data[i++]
+            ctx.moveTo(x / 10, y / 10)
+            for (let k = 1; k < n; k++) {
+              x += data[i++]
+              y += data[i++]
+              ctx.lineTo(x / 10, y / 10)
+            }
+            ctx.closePath()
+          }
+        }
+        ctx.fillStyle = style.fill
+        ctx.globalAlpha = style.op === undefined ? 1 : style.op
+        ctx.fill()
+        ctx.globalAlpha = 1
+      }
+
+      function drawSceneFrame(frameIdx) {
+        const sc = scenePlayer.scene
+        if (!sc) return
+        const canvas = $('#scene-canvas')
+        canvas.width = sc.w
+        canvas.height = sc.h
+        const ctx = canvas.getContext('2d')
+        ctx.fillStyle = sc.bg
+        ctx.fillRect(0, 0, sc.w, sc.h)
+        for (const l of sc.below) drawShape(ctx, l, l.g)
+        if (scenePlayer.raster) {
+          drawRasterPreview(ctx, scenePlayer.raster, frameIdx / sc.anim.fps)
+        }
+        if (sc.tape) {
+          for (let i = 0; i < sc.tape.length; i++) {
+            for (const sub of sc.tape[i]) {
+              const f = sub.frames[frameIdx] || sub.frames[0]
+              if (!f) continue
+              if (sub.base) {
+                ctx.save()
+                ctx.transform(f[0] / 100, f[1] / 100, f[2] / 100, f[3] / 100, f[4] / 10, f[5] / 10)
+                drawShape(ctx, sc.dyn[i], sub.base)
+                ctx.restore()
+              } else {
+                drawShape(ctx, sc.dyn[i], f)
+              }
+            }
+          }
+        } else if (sc.anim && !sc.raster) {
+          const anim = sc.anim
+          const pos = anim.loop
+            ? (frameIdx / anim.frame_count) * anim.key_count
+            : (frameIdx / Math.max(1, anim.frame_count - 1)) * (anim.key_count - 1)
+          const i0 = Math.floor(pos)
+          const t = pos - i0
+          const i1 = anim.loop ? (i0 + 1) % anim.key_count : Math.min(i0 + 1, anim.key_count - 1)
+          for (let i = 0; i < sc.dyn.length; i++) {
+            const stride = anim.strides[i]
+            const s = anim.samples[i]
+            const buf = []
+            for (let k = 0; k < stride; k++) buf.push(s[i0 * stride + k] * (1 - t) + s[i1 * stride + k] * t)
+            drawShape(ctx, sc.dyn[i], buf)
+          }
+        }
+        for (const l of sc.above) drawShape(ctx, l, l.g)
+        if (sc.interaction && sc.interaction.mode === 'drag' && !sc.control) {
+          const list = sc.interaction.candidates || (sc.interaction.layers ? [sc.interaction] : [])
+          for (const item of list) {
+            ctx.save()
+            ctx.translate(item.origin[0], item.origin[1])
+            for (const l of item.layers) drawShape(ctx, l, l.g)
+            ctx.restore()
+          }
+        }
+        if (sc.control && sc.control.layers) {
+          ctx.save()
+          ctx.translate(sc.control.cx, sc.control.cy)
+          for (const l of sc.control.layers) drawShape(ctx, l, l.g)
+          ctx.restore()
+        }
+        const total = sc.anim ? sc.anim.frame_count : 1
+        $('#scene-range').value = String(frameIdx)
+        $('#scene-frame-label').textContent = `${frameIdx} / ${Math.max(0, total - 1)} · ${sc.anim ? sc.anim.fps + ' fps' : '静态'}`
+      }
+
+      function stopScenePlayback() {
+        scenePlayer.playing = false
+        if (scenePlayer.raf !== null) {
+          cancelAnimationFrame(scenePlayer.raf)
+          scenePlayer.raf = null
+        }
+        const btn = $('#btn-scene-play')
+        if (btn) btn.textContent = '播放'
+      }
+
+      function startScenePlayback() {
+        if (!scenePlayer.scene || !scenePlayer.scene.anim) return
+        stopScenePlayback()
+        scenePlayer.playing = true
+        scenePlayer.lastTs = performance.now()
+        $('#btn-scene-play').textContent = '暂停'
+        const tick = (now) => {
+          if (!scenePlayer.playing || activeTab !== 'scene') {
+            stopScenePlayback()
+            return
+          }
+          const anim = scenePlayer.scene.anim
+          const stepMs = 1000 / anim.fps
+          if (now - scenePlayer.lastTs >= stepMs) {
+            const advance = Math.max(1, Math.floor((now - scenePlayer.lastTs) / stepMs))
+            scenePlayer.lastTs += advance * stepMs
+            let next = scenePlayer.frame + advance
+            if (next >= anim.frame_count) next = anim.loop ? next % anim.frame_count : 0
+            scenePlayer.frame = next
+            drawSceneFrame(next)
+          }
+          scenePlayer.raf = requestAnimationFrame(tick)
+        }
+        scenePlayer.raf = requestAnimationFrame(tick)
+      }
+
+      function renderScenePrompt(answerPath) {
+        const el = $('#scene-prompt')
+        el.innerHTML = ''
+        if (!answerPath || !Array.isArray(answerPath.content)) {
+          el.hidden = true
+          return
+        }
+        for (const node of answerPath.content) {
+          if (node.type === 'text') el.appendChild(document.createTextNode(node.text))
+          else if (node.type === 'break') el.appendChild(document.createElement('br'))
+          else if (node.type === 'image' && /^data:image\/(png|jpeg|gif);base64,/.test(node.data)) {
+            const img = document.createElement('img')
+            img.src = node.data
+            img.alt = node.alt || ''
+            img.style.maxHeight = '24px'
+            img.style.verticalAlign = 'middle'
+            el.appendChild(img)
+          }
+        }
+        el.hidden = !el.childNodes.length
+      }
+
+      function renderScene(decoded, extra = null) {
+        stopScenePlayback()
+        if (!decoded) {
+          scenePlayer.scene = null
+          scenePlayer.raster = null
+          scenePlayer.frame = 0
+          $('#scene-preview').hidden = true
+          $('#btn-scene-toggle').hidden = true
+          $('#scene-status').textContent = '尚未捕获 Scene Packet'
+          renderTab('scene', null)
+          return
+        }
+        const { meta, scene, rasterRaw } = decoded
+        scenePlayer.scene = scene
+        scenePlayer.raster = buildRasterPreview(rasterRaw)
+        scenePlayer.frame = 0
+
+        const renderKind = scene.tape ? 'tape' : scene.raster ? 'raster' : scene.anim ? 'anim' : 'static'
+        const interKind = scene.control ? `${scene.interaction.mode}:${scene.control.kind}` : scene.interaction.mode
+        $('#scene-status').textContent =
+          `${scene.w}×${scene.h} · tags=[${meta.tags.join(',')}] · 渲染=${renderKind} · 交互=${interKind} · ` +
+          `${meta.compressed ? `压缩 ${meta.compressed_len}B → ${meta.actual_uncompressed}B` : `${meta.raw_bytes}B`}`
+
+        const totalFrames = scene.anim ? scene.anim.frame_count : 1
+        const range = $('#scene-range')
+        range.max = String(Math.max(0, totalFrames - 1))
+        range.value = '0'
+        range.disabled = totalFrames <= 1
+        $('#btn-scene-play').disabled = totalFrames <= 1
+        renderScenePrompt(extra && extra.answer_path)
+        $('#scene-preview').hidden = false
+        $('#btn-scene-toggle').hidden = false
+        $('#btn-scene-toggle').textContent = '收起预览'
+        drawSceneFrame(0)
+        if (activeTab === 'scene' && totalFrames > 1) startScenePlayback()
+
+        const out = {}
+        if (extra && extra.lot_number) out.lot_number = extra.lot_number
+        if (extra && extra.scene_protocol !== undefined) out.scene_protocol = extra.scene_protocol
+        if (extra && extra.ttl_ms !== undefined) out.ttl_ms = extra.ttl_ms
+        if (extra && extra.answer_path) out.answer_path = extra.answer_path
+        out.meta = meta
+        out.scene = scene
+        renderTab('scene', out)
+      }
 
       // new_track = base64url(gzip(JSON.stringify(原始轨迹)))，见 gg4.js 的 f259 / f260。
       // 所以原始数据在页面里直接解压就能拿到，不用再去 hook 那个 gzip 函数。
@@ -1052,6 +1924,11 @@
         for (const k of ['log', ...DATA_TABS]) {
           $('#body-' + k).hidden = k !== name
         }
+        if (name === 'scene' && scenePlayer.scene && scenePlayer.scene.anim && scenePlayer.scene.anim.frame_count > 1) {
+          startScenePlayback()
+        } else {
+          stopScenePlayback()
+        }
         syncCopyBtn()
       }
 
@@ -1069,6 +1946,7 @@
           t.textContent = MODE_TABS[next][t.dataset.tab]
         }
         $('#btn-init').textContent = next === 'guard' ? '获取 gee_token' : '初始化验证码'
+        renderScene(null)
         for (const k of DATA_TABS) renderTab(k, null)
         setTab('log')
         setStatus('未初始化')
@@ -1123,6 +2001,7 @@
         renderResult(null)
         renderPayload(null)
         renderTrack(null)
+        renderScene(null)
 
         let ready = false
         const watchdog = setTimeout(() => {
@@ -1432,6 +2311,48 @@
         } catch (err) {
           log('err', 'new_track 解压失败：' + err.message)
         }
+      })
+
+      async function handleSceneInput(b64, extra = null) {
+        try {
+          const decoded = await decodeScenePacket(b64)
+          renderScene(decoded, extra)
+          log('ok', 'Scene Packet 解析完成', $('#scene-status').textContent)
+        } catch (err) {
+          log('err', 'Scene Packet 解析失败：' + err.message)
+          $('#scene-status').textContent = '解析失败：' + err.message
+        }
+      }
+
+      window.addEventListener('gt4-scene', (e) => {
+        const snap = e.detail
+        $('#scene-input').value = snap.question_path || ''
+        log('ok', '捕获到 Scene Packet', snap.lot_number || '', snap.question_path.length + ' chars')
+        handleSceneInput(snap.question_path, snap)
+      })
+
+      $('#btn-decode-scene').addEventListener('click', () => {
+        handleSceneInput($('#scene-input').value)
+      })
+      $('#scene-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') handleSceneInput($('#scene-input').value)
+      })
+      $('#btn-scene-play').addEventListener('click', () => {
+        if (scenePlayer.playing) stopScenePlayback()
+        else startScenePlayback()
+      })
+      $('#btn-scene-toggle').addEventListener('click', () => {
+        const preview = $('#scene-preview')
+        const hide = !preview.hidden
+        preview.hidden = hide
+        $('#btn-scene-toggle').textContent = hide ? '展开预览' : '收起预览'
+        if (hide) stopScenePlayback()
+      })
+      $('#scene-range').addEventListener('input', (e) => {
+        stopScenePlayback()
+        const idx = Number(e.target.value) || 0
+        scenePlayer.frame = idx
+        drawSceneFrame(idx)
       })
 
       // 采集器数组是 hook.js 从 f47 的 `collectors.forEach(...)` 里抓下来的，

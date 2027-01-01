@@ -4,6 +4,8 @@
 
   var captures = []
   var tracks = []
+  var scenes = []
+  var sceneDedupe = new Set()
   var fn = null
 
   Object.defineProperty(Object.prototype, 'stringify', {
@@ -61,6 +63,24 @@
         enumerable: true,
       })
       recordTrack(this)
+    },
+    configurable: true,
+  })
+
+  Object.defineProperty(Object.prototype, 'questionPath', {
+    set: function (val) {
+      if (this === Object.prototype) return
+      Object.defineProperty(this, 'questionPath', {
+        value: val,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      })
+      var target = this
+      if (typeof val !== 'string' || !val) return
+      Promise.resolve().then(function () {
+        recordScene(target)
+      })
     },
     configurable: true,
   })
@@ -327,6 +347,28 @@
     window.dispatchEvent(new CustomEvent('gt4-track', { detail: snap }))
   }
 
+  function recordScene(owner) {
+    if (!owner || typeof owner !== 'object') return
+    if (owner.captchaType !== 'canvas' && owner.sceneProtocol !== 1) return
+    if (typeof owner.questionPath !== 'string' || !owner.questionPath) return
+    var key = (owner.lotNumber || '') + '|' + owner.questionPath
+    if (sceneDedupe.has(key)) return
+    sceneDedupe.add(key)
+
+    var snap = {
+      lot_number: owner.lotNumber || null,
+      captcha_type: owner.captchaType || 'canvas',
+      scene_protocol: owner.sceneProtocol,
+      ttl_ms: owner.ttlMs,
+      question_path: owner.questionPath,
+      answer_path: owner.answerPath || null,
+      ts: Date.now(),
+    }
+    scenes.push(snap)
+    console.log('[gt4-hook] 捕获到 Scene Packet', snap.lot_number, snap.question_path.length + ' chars', snap)
+    window.dispatchEvent(new CustomEvent('gt4-scene', { detail: snap }))
+  }
+
   // 必须用 defineProperty 建副本：直接 out[k] = obj[k] 会命中我们自己装的
   // setter（out 没有自有属性，赋值会走原型链），递归到栈溢出
   function snapshot(obj) {
@@ -395,6 +437,7 @@
   window.__gt4Hook = {
     captures: captures,
     tracks: tracks,
+    scenes: scenes,
     collectors: collectors,
     reports: reports,
     // 不带参数=读开关；传值=设置，返回设置后的状态
@@ -412,6 +455,9 @@
     lastTrack: function () {
       return tracks[tracks.length - 1]
     },
+    lastScene: function () {
+      return scenes[scenes.length - 1]
+    },
     lastCollectors: function () {
       return collectors[collectors.length - 1]
     },
@@ -422,6 +468,8 @@
     clear: function () {
       captures.length = 0
       tracks.length = 0
+      scenes.length = 0
+      sceneDedupe.clear()
       collectors.length = 0
       reports.length = 0
       collectorRun = null
