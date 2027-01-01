@@ -30,6 +30,9 @@ uv build extensions/wulu-geetest-bypass-voice
 
 # publish (requires a PyPI token)
 uv publish
+
+# render benchmark docs from resources/benchmark_data.json (use --only for partial updates)
+uv run --group bench python scripts/bench/render.py --only canvas
 ```
 
 - Ruff: `select = [E, F, I, B, UP, SIM, C4]`, `ignore = [E501, B008, RUF001, RUF002]`, single quotes.
@@ -58,6 +61,7 @@ uv publish
 - The extras (`voice`, `slide`, `svg`, `icon`, `phrase`, `image`, `all`) are for downstream installs. In this repo `uv sync` already brings in every workspace member and dev dependency.
 - `tests/test_geetest.py`, `tests/test_svg.py`, `tests/test_icon.py` and `tests/test_phrase.py` call the live Geetest API (`conftest.py` holds the `captcha_id`) and dump images into `resources/` (gitignored). They need network, and results depend on the exit IP.
 - `scripts/extract-config.mjs` is the only Node.js piece. CI runs it daily; locally it accepts `--dry-run` or a local SDK file (which implies `--dry-run`).
+- `scripts/bench/render.py` overwrites every captcha type in `docs/BENCHMARK*.md` from `resources/benchmark_data.json` by default; pass `--only <type>` (e.g. `--only canvas`) when only one type was re-benchmarked, otherwise stale/partial entries in `benchmark_data.json` will clobber other rows.
 - `Geetest.default_headers` deliberately omits `Referer`: a real browser on a `file://` page sends none, and sending the geetest one flips some sites to `fail`.
 - Client emulation defaults to `pick_emulation(platform, seed)`, picking from `CHROME_PROFILES` (`Chrome140`–`147` and `Edge140`–`147` in `fp/emulation.py`).
 - `GeetestOptions` declares `challenge` (unused in `/load`) and `user_info` (forwarded on `/load` and `seccode`).

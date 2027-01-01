@@ -34,6 +34,7 @@ LANGS: dict[str, tuple[Path, Path]] = {
 ORDER = [
     'slide',
     'voice',
+    'canvas',
     'icon',
     'icon_similarity',
     'phrase',

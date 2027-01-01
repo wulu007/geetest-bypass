@@ -7,7 +7,7 @@ members = ["extensions/*"]
 
 [project]
 name = "wulu-geetest-bypass"
-version = "0.6.0"
+version = "0.6.1"
 description = "Pure Python Geetest v4 & GeeGuard solver: human-like track simulation, full captcha coverage, device fingerprint & GeeToken generation, no Node.js or browser"
 readme = "README.md"
 requires-python = ">=3.11"

@@ -6,7 +6,7 @@ import random
 import uuid
 import warnings
 from collections.abc import Callable
-from typing import TYPE_CHECKING, ClassVar, Unpack
+from typing import TYPE_CHECKING, Any, ClassVar, Unpack
 from urllib.parse import quote
 
 from wreq import Client, Emulation, Platform
@@ -23,6 +23,7 @@ from wulu_geetest_bypass.fp import (
 from wulu_geetest_bypass.geetoken import gen_geetoken
 from wulu_geetest_bypass.track import (
     PointerType,
+    gen_canvas_track,
     gen_click_track,
     gen_match_track,
     gen_nine_track,
@@ -55,9 +56,10 @@ from ._type import (
 )
 from .config import Config
 from .crypto import build_w
-from .parser import generate_pow, parse_abo_pair
+from .parser import decode_scene, generate_pow, parse_abo_pair
 from .solver import (
     discover_plugins,
+    solve_canvas,
     solve_match,
     solve_slide,
     solve_svg,
@@ -86,6 +88,7 @@ class Geetest:
 
     _solvers: dict = {
         'ai': lambda: None,
+        'canvas': solve_canvas,
         'slide': solve_slide,
         'svg_seed': solve_svg,
         'svg_icon': solve_svg,
@@ -335,13 +338,13 @@ class Geetest:
         data: WPayload,
         *,
         pointer_type: PointerType = PointerType.MOUSE,
-    ):
+    ) -> dict[str, Any]:
         ct = data['captcha_type']
         solver = cls._solvers.get(ct)
         if solver is None:
             raise NotImplementedError(f'risk_type {ct} not implemented')
 
-        ans = {}
+        ans: dict[str, Any] = {}
         match data['captcha_type']:
             case 'ai':
                 pass  # Ai not need to solve, just return empty answer
@@ -426,6 +429,19 @@ class Geetest:
                 version = parts[-3] if len(parts) >= 3 else ''
                 ans['userresponse'] = solver(data['voice_audio'], lang, version)
                 ans['passtime'] = random.randint(20000, 30000)
+            case 'canvas':
+                sc = decode_scene(data['question_path'])
+                action = solver(sc)
+                wait_ms = (
+                    round(sc.anim['frame_count'] / sc.anim['fps'] * 1000)
+                    if sc.anim
+                    else 0
+                )
+                ans['track'], timed_action = gen_canvas_track(
+                    action, wait_ms=wait_ms, pointer_type=pointer_type
+                )
+                ans['userresponse'] = [timed_action.to_userresponse()]
+                ans['passtime'] = timed_action.passtime
             case _:
                 raise NotImplementedError(
                     f'risk_type {data["captcha_type"]} not implemented'

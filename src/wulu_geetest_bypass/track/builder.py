@@ -85,9 +85,14 @@ def bezier_point(t: float, p0: Point, p1: Point, cp1: Point, cp2: Point) -> Poin
 
 
 def _gen_track(
-    start: Point, end: Point, duration: int, base_time: int = 0
+    start: Point,
+    end: Point,
+    duration: int,
+    base_time: int = 0,
+    *,
+    linear: bool = False,
 ) -> Sequence[PointerEvent]:
-    """Generate pointer events along a smooth bezier path from ``start`` to ``end``.
+    """Generate pointer events along a smooth bezier (or linear) path from ``start`` to ``end``.
 
     Timestamps span ``base_time`` .. ``base_time + duration``; coordinates are
     normalized to [0, 1] and rounded to :data:`_PERCENT_PRECISION`.
@@ -95,7 +100,7 @@ def _gen_track(
     times = list(gen_timestamps(duration, base_time))
     total_duration = times[-1] - times[0]
 
-    cp1, cp2 = generate_control_points(start, end)
+    cp1, cp2 = (start, end) if linear else generate_control_points(start, end)
 
     def ease(t: float) -> float:
         return 3 * t * t - 2 * t * t * t
@@ -109,17 +114,21 @@ def _gen_track(
         )
     ]
 
-    # Intermediate MOVE samples along the bezier path with jitter
+    # Intermediate MOVE samples along the path
     for i in range(1, len(times) - 1):
         t = times[i]
         progress = (t - times[0]) / total_duration
         eased = ease(progress)
-        # pyrefly: ignore [bad-argument-type]
-        x, y = bezier_point(eased, start, end, cp1, cp2)
-        x += random.uniform(-0.002, 0.002)
-        y += random.uniform(-0.002, 0.002)
-        x = max(0.0, min(1.0, x))
-        y = max(0.0, min(1.0, y))
+        if linear:
+            x = start[0] + (end[0] - start[0]) * eased
+            y = start[1] + (end[1] - start[1]) * eased
+        else:
+            # pyrefly: ignore [bad-argument-type]
+            x, y = bezier_point(eased, start, end, cp1, cp2)
+            x += random.uniform(-0.002, 0.002)
+            y += random.uniform(-0.002, 0.002)
+            x = max(0.0, min(1.0, x))
+            y = max(0.0, min(1.0, y))
         events.append((t, *_percent_round((x, y)), TrackType.MOVE))
 
     # Segment end point
@@ -166,13 +175,17 @@ class TrackBuilder:
         )
         return self
 
-    def move_to(self, x: float, y: float, duration: int) -> Self:
+    def move_to(
+        self, x: float, y: float, duration: int, *, linear: bool = False
+    ) -> Self:
         """Append a segment moving to ``(x, y)`` over ``duration`` ms.
 
         The joint point is dropped since it duplicates the previous segment's
         end position and timestamp.
         """
-        events = _gen_track(self._cur, (x, y), duration, self._events[-1][0])
+        events = _gen_track(
+            self._cur, (x, y), duration, self._events[-1][0], linear=linear
+        )
         self._events.extend(events[1:])
         self._cur = (x, y)
         self.duration += duration
