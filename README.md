@@ -40,6 +40,7 @@
 | Type       | Description              | Dependency | Support |
 | ---------- | ------------------------ | ---------- | ------- |
 | `ai`       | Silent verification      | none       | ✅      |
+| `canvas`   | Interactive canvas       | none       | ✅      |
 | `slide`    | Slider puzzle            | `[slide]`  | ✅      |
 | `match`    | 3×3 connect              | none       | ✅      |
 | `winlinze` | Gomoku                   | none       | ✅      |
