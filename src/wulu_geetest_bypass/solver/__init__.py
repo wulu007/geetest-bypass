@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from .canvas import solve_canvas
     from .match import solve_match
     from .slide import solve_slide
     from .svg import solve_svg
@@ -13,6 +14,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     'discover_plugins',
+    'solve_canvas',
     'solve_match',
     'solve_slide',
     'solve_svg',
